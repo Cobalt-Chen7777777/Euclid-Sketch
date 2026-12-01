@@ -47,6 +47,7 @@ jobs:
         run: |
           VERSION=$(node -p "require('./mnaddon.json').version")
           echo "version=$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           mkdir -p .rel
           if [ -f "release/Euclid Sketch-$VERSION.mnaddon" ]; then
             cp "release/Euclid Sketch-$VERSION.mnaddon" "release/Euclid Sketch-$VERSION.mntemplate" .rel/
@@ -70,3 +71,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           body_path: release-body.md
+          # 手动触发时没有 tag，按 mnaddon.json 的版本号推出 vX.Y.Z
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.collect.outputs.version) }}
