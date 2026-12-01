@@ -12,6 +12,10 @@ Euclid Sketch 是一款在 MarginNote 里直接给数学题作图的场景插件
 > 作者：Cobalt
 > 适配：MarginNote 5（4.5.0+），iPad 实测为主
 
+源码与更新日志都在 GitHub，欢迎 Star / 提 issue：
+
+https://github.com/Cobalt-Chen7777777/Euclid-Sketch
+
 ## 主要功能
 
 - **草稿纸画布**：单指画、双指平移缩放，14 色调色板；坐标系（网格+刻度）或空白画布两种背景
@@ -302,8 +306,7 @@ MN 对同版本或更低版本的包会跳过安装。请先删除旧插件和�
 - [Euclid Sketch-0.1.0.mntemplate](https://bbs.marginnote.com.cn/uploads/short-url/fWNPz8ZC1S9gSQO5R9iX64LY6MR.mntemplate) (420.0 KB)
 - [Euclid Sketch-0.1.0.mnaddon](https://bbs.marginnote.com.cn/uploads/short-url/iNkrfJI0t8T2qCHIEEG2NDItnCv.mnaddon) (418.9 KB)
 
-若附件下载不便，也可在 GitHub Release 下载（每个版本都有独立页面）：
-https://github.com/Cobalt-Chen7777777/Euclid-Sketch/releases
+若附件下载不便，也可在 GitHub Release 下载（每个版本都有独立页面）：https://github.com/Cobalt-Chen7777777/Euclid-Sketch/releases
 
 安装顺序：先卸旧包 → 装模板 → 装插件 → 重启 MN。MN 对同版本或更低版本的包会跳过安装，升级时务必先删除旧包。已有设置与画布内容不受影响。
 
