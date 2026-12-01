@@ -66,10 +66,9 @@ jobs:
           overwrite_files: true
 
       # 仓库里没有包时也把 Release 页面建出来（正文来自 CHANGELOG），附件之后再传
+      # 只在打 tag 的推送里建 / 更新 Release；手动触发（workflow_dispatch）没有 tag，跳过这一步
       - name: Create release without assets
-        if: steps.collect.outputs.found != 'true'
+        if: steps.collect.outputs.found != 'true' && github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           body_path: release-body.md
-          # 手动触发时没有 tag：直接按 mnaddon.json 的版本号推出 vX.Y.Z
-          tag_name: v${{ steps.collect.outputs.version }}
