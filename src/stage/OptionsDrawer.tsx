@@ -15,6 +15,9 @@ import { AngleParams } from "./AngleParams";
 import { AngleDial } from "./AngleDial";
 import { PolyParams } from "./PolyParams";
 import { RotateDial } from "./RotateDial";
+import { AngleUnitSection, DomainSection } from "./DomainSection";
+import { LabelSection } from "./LabelSection";
+import { ShapeColorSection } from "./ShapeColorSection";
 import { popoverStyle } from "./popoverStyle";
 import { CloseIcon, FitIcon, MinusIcon, PlusIcon, RotateCcwIcon, RotateCwIcon } from "../icons";
 
@@ -44,6 +47,10 @@ interface Props {
   selectedId: string | null;
   /** 通用图形补丁（数值输入用） */
   onUpdateShape: (id: string, updater: (s: Shape) => Shape) => void;
+  /** 挂上 / 去掉数值标签（长度、半径、面积、坐标） */
+  onToggleLabel: (shapeId: string, role: string) => void;
+  /** 给曲线上取的点画切线 */
+  onTangent: (pointId: string) => void;
   /** 图层 */
   layers: { rows: { id: number; count: number; hidden: boolean; locked: boolean }[]; addLayer: () => void; toggleHidden: (id: number) => void; toggleLocked: (id: number) => void; moveSelected: (ids: string[], layer: number) => void; };
   currentLayer: number;
@@ -131,7 +138,7 @@ export function OptionsDrawer(props: Props) {
     onClose, canvasBg, onCanvasBg,
     tool, placeType, placeSides, onPlaceSides, createSize, onCreateSize, penWidth, onPenWidth,
     color, onColor,
-    shapes, selectedId, onUpdateShape, layers, currentLayer, onSelectLayer, selectionIds, onResizeImage, onFitImage, onNormalizeImage,
+    shapes, selectedId, onUpdateShape, onToggleLabel, onTangent, layers, currentLayer, onSelectLayer, selectionIds, onResizeImage, onFitImage, onNormalizeImage,
     dashStyle, onDashStyle, onExportPng, onCopyPng, onImportImageFile, onInsertClipboard, imageInsertScale, onImageInsertScale,
     onQuickCreate, anchor = null,
   } = props;
@@ -208,7 +215,7 @@ export function OptionsDrawer(props: Props) {
         ) : null}
 
         {/* 几何参数：选中线段 / 圆 / 圆弧 / 角度 / 点时可精确输入 */}
-        {selectedShape && (["line", "circle", "arc", "angle", "point", "ellipse", "rect", "polygon", "poly"] as string[]).includes(selectedShape.type) ? (
+        {selectedShape && (["line", "circle", "arc", "angle", "point", "ellipse", "rect", "polygon", "poly", "text"] as string[]).includes(selectedShape.type) ? (
           <section className="drawer-sec">
             <h3>几何参数</h3>
             {(() => {
@@ -518,6 +525,17 @@ export function OptionsDrawer(props: Props) {
 
         {/* 颜色 */}
         <ColorSec color={color} onColor={onColor} />
+
+        {/* 定义域与角度单位：只对曲线显示 */}
+        <DomainSection shape={selectedShape} onUpdateShape={onUpdateShape} />
+        <AngleUnitSection shape={selectedShape} onUpdateShape={onUpdateShape} />
+
+        {/* 选中图形的颜色（与「新图形用色」分开） */}
+        <ShapeColorSection shape={selectedShape} onUpdateShape={onUpdateShape} />
+
+        {/* 标注：数值标签与文字角度 */}
+        <LabelSection shape={selectedShape} shapes={shapes} onUpdateShape={onUpdateShape}
+          onToggleLabel={onToggleLabel} onTangent={onTangent} />
 
         {/* 图层：切换当前绘制层 / 整层隐藏锁定 / 选中项移层 */}
         <section className="drawer-sec">

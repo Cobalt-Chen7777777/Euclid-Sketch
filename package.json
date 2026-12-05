@@ -1,7 +1,7 @@
 {
   "name": "math-sketch-addon",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "build": "mn-rails build",
@@ -11,10 +11,17 @@
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc --noEmit",
-    "check": "eslint . --max-warnings=0 && tsc --noEmit && node scripts/check-version.mjs",
-    "verify": "node scripts/verify.mjs"
+    "test": "node --import ./tests/ts-resolve.mjs --test tests",
+    "check": "eslint . --max-warnings=0 && tsc --noEmit && node scripts/check-version.mjs && pnpm test",
+    "verify": "node scripts/verify.mjs",
+    "build:ai": "node scripts/build-variant.mjs ai",
+    "build:noai": "node scripts/build-variant.mjs noai",
+    "build:variants": "pnpm build:ai && pnpm build:noai"
   },
   "dependencies": {
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.0",
+    "mathjax-full": "^3.2.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0"
@@ -31,6 +38,7 @@
     "eslint-plugin-no-unsanitized": "^4.1.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.13.0",
+    "jsdom": "^31.0.1",
     "mn-rails": "^2.0.4",
     "playwright-core": "^1.65.1",
     "typescript": "5.9.3",

@@ -10,9 +10,13 @@ interface Props {
   onPaste: () => void;
   onDelete: () => void;
   onClear: () => void;
+  /** 选中的两条曲线之间做填充 */
+  onFillBetween?: () => void;
+  /** 求选中两条曲线的交点 */
+  onIntersect?: () => void;
 }
 
-export function LassoBar({ count, clipCount, onCopy, onCut, onPaste, onDelete, onClear }: Props) {
+export function LassoBar({ count, clipCount, onCopy, onCut, onPaste, onDelete, onClear, onFillBetween, onIntersect }: Props) {
   if (count === 0 && clipCount === 0) return null;
   return (
     <div className="lasso-bar" role="toolbar" aria-label="框选操作">
@@ -21,6 +25,12 @@ export function LassoBar({ count, clipCount, onCopy, onCut, onPaste, onDelete, o
         <>
           <button type="button" onClick={onCopy}>复制</button>
           <button type="button" onClick={onCut}>剪切</button>
+          {onFillBetween && count >= 2 ? (
+            <button type="button" onClick={onFillBetween}>填充之间</button>
+          ) : null}
+          {onIntersect && count >= 2 ? (
+            <button type="button" onClick={onIntersect}>求交点</button>
+          ) : null}
           <button type="button" className="danger" onClick={onDelete}>删除</button>
           <button type="button" onClick={onClear}>取消</button>
         </>

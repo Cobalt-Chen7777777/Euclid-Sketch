@@ -7,8 +7,9 @@ import { useRenderAudit } from "./useRenderAudit";
 /** 已上报异常的曲线 id：同一条只报一次，避免每帧刷日志 */
 const reportedInk = new Set<string>();
 import { angleSpanDeg, drawRange } from "../model/angle";
-import { sampleFunction, sampleParametric, samplePolar } from "../model/sampling";
-import { chainSegments, sampleImplicit } from "../model/implicit";
+import { sampleFunctionInView, sampleParametric, samplePieces, samplePolar } from "../model/sampling";
+import { chainSegments, sampleImplicitInView } from "../model/implicit";
+import { regionPolygon } from "../model/region";
 import { getHandles, polygonPoints } from "../model/geometry";
 import { isVisible, sortForRender } from "../model/layers";
 import { imageUrls } from "../io/imageStore";
@@ -16,7 +17,9 @@ import { shapeCenter, shapeRot } from "../model/rotate";
 import { RotHandle } from "./RotHandle";
 import { pathFromPoints, pathSmoothThrough } from "./paths";
 import { shapeBBox } from "../model/lasso";
-import type { AngleShape, ArcShape, ImageShape, PolyShape, EllipseShape, InkShape, Point2, PolygonShape, RayShape, RectShape, Shape } from "../model/types";
+import { previewLabel } from "./previewLabel";
+import type { AngleShape, ArcShape, ImageShape, PolyShape, EllipseShape, InkShape, Point2, PolygonShape, RayShape, RectShape, Shape, TextShape } from "../model/types";
+import { svgBodyToReact } from "../math/svgMarkup";
 import {
   clampToView,
   gridLines,
@@ -58,26 +61,6 @@ interface Props {
 
 
 
-
-/** 绘制中的实时参数：按图形类型给出最有用的数值 */
-function previewLabel(shape: Shape): string {
-  const f = (n: number) => n.toFixed(2);
-  switch (shape.type) {
-    case "circle": return `r = ${f(shape.r)}`;
-    case "ellipse": return `a ${f(shape.rx)} · b ${f(shape.ry)}`;
-    case "rect": return `${f(Math.abs(shape.x2 - shape.x1))} × ${f(Math.abs(shape.y2 - shape.y1))}`;
-    case "line": case "ray": return `长 ${f(Math.hypot(shape.x2 - shape.x1, shape.y2 - shape.y1))}`;
-    case "polygon": return `${shape.sides} 边 · r ${f(shape.r)}`;
-    case "arc": return `r ${f(shape.r)} · ${Math.round(Math.abs(shape.endAngle - shape.startAngle) * 180 / Math.PI)}°`;
-    case "point": return `(${f(shape.x)}, ${f(shape.y)})`;
-    case "image": return `${f(shape.w)} × ${f(shape.h)}`;
-    case "poly": {
-      const bb = shapeBBox(shape);
-      return `${f(bb.x2 - bb.x1)} × ${f(bb.y2 - bb.y1)}`;
-    }
-    default: return "";
-  }
-}
 
 /**
  * Catmull-Rom → 三次贝塞尔：多点曲线工具的平滑路径。
@@ -214,6 +197,13 @@ function renderShape(shape: Shape, v: Viewport, selected: boolean, baseWidth = 2
     case "line": {
       const a = toScreen({ x: shape.x1, y: shape.y1 }, v);
       const b = toScreen({ x: shape.x2, y: shape.y2 }, v);
+      // 测量线：细虚线，不跟着图形线宽，避免把被量的边压粗
+      if (shape.measure) {
+        return (
+          <line className="measure-line" x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+            stroke={stroke} strokeWidth={1} strokeDasharray="5 4" opacity={0.85} />
+        );
+      }
       return <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={stroke} strokeWidth={sw} strokeDasharray={dashA} />;
     }
     case "point": {
@@ -303,6 +293,28 @@ function renderShape(shape: Shape, v: Viewport, selected: boolean, baseWidth = 2
         </g>
       );
     }
+    case "text": {
+      const t = shape as TextShape;
+      const p = toScreen({ x: t.x, y: t.y }, v);
+      const fs = Math.max(1, t.size * sy(v));
+      const anchor = t.align === "center" ? "middle" : t.align === "right" ? "end" : "start";
+      const lines = t.text.split("\n");
+      const node = t.latex && t.svg ? (
+        // MathJax 的坐标是 1/1000 em，基线在 0：整体缩放后直接落在锚点上
+        <g transform={`translate(${p.x} ${p.y}) scale(${fs / 1000})`} color={stroke}>
+          {svgBodyToReact(t.svg)}
+        </g>
+      ) : (
+        <text className="shape-text" x={p.x} y={p.y} fontSize={fs} fill={stroke} textAnchor={anchor}>
+          {lines.map((line, i) => (
+            <tspan key={i} x={p.x} dy={i === 0 ? 0 : fs * 1.25}>{line || " "}</tspan>
+          ))}
+        </text>
+      );
+      // 旋转以锚点为心：居中对齐的文字锚点就是中心，左对齐时绕基线起点转
+      if (!t.rot) return node;
+      return <g transform={`rotate(${((t.rot * 180) / Math.PI).toFixed(2)} ${p.x} ${p.y})`}>{node}</g>;
+    }
     case "ink": {
       const ink = shape as InkShape;
       const d = ink.smooth ? smoothPath(ink.points, v, ink.tangents) : pathSmoothThrough(ink.points, v);
@@ -323,8 +335,18 @@ function renderShape(shape: Shape, v: Viewport, selected: boolean, baseWidth = 2
       );
     }
     case "function": {
-      // 采样点从 320 提到 1200：曲线明显更顺，渐近线处也不会拉出一条直线上天
-      const pts = sampleFunction(shape, 1200);
+      // 分段函数：每段各画一条，段与段之间不连线
+      if (shape.pieces && shape.pieces.length > 0) {
+        return (
+          <g fill="none" stroke={stroke} strokeWidth={sw} strokeDasharray={dashA} strokeLinecap="round">
+            {samplePieces(shape).map((pts, i) => (
+              <path key={i} d={pathFromPoints(pts, v, true)} />
+            ))}
+          </g>
+        );
+      }
+      // 按当前视口采样：缩到哪画到哪，曲线不会在固定的 ±10 处断掉
+      const pts = sampleFunctionInView(shape, v, 1200);
       return <path d={pathFromPoints(pts, v, true)} fill="none" stroke={stroke} strokeWidth={sw} strokeDasharray={dashA} strokeLinecap="round" />;
     }
     case "parametric": {
@@ -337,10 +359,26 @@ function renderShape(shape: Shape, v: Viewport, selected: boolean, baseWidth = 2
         strokeDasharray={dashA} strokeLinecap="round" strokeLinejoin="round" />;
     }
     case "implicit": {
-      // 串成整条折线再描边：一段段画会在接缝和拐角处发虚
-      const lines = chainSegments(sampleImplicit(shape));
+      // 按当前视口采样，缩放出去不会停在固定的 ±10 方框；串成整条折线再描边
+      const lines = chainSegments(sampleImplicitInView(shape, v));
       return <path d={lines.map((l) => pathFromPoints(l, v)).join(" ")} fill="none" stroke={stroke} strokeWidth={sw}
         strokeDasharray={dashA} strokeLinecap="round" strokeLinejoin="round" />;
+    }
+    case "region": {
+      // 填充：闭合折线（上边界正向 + 下边界反向 / 曲线 + 视口边界）
+      const { points } = regionPolygon(shape, v);
+      if (points.length < 3) return null;
+      return (
+        <path
+          d={pathFromPoints(points, v, true) + " Z"}
+          fill={stroke}
+          fillOpacity={shape.opacity ?? 0.18}
+          stroke={stroke}
+          strokeWidth={Math.max(1, sw / 2)}
+          strokeOpacity={0.5}
+          strokeLinejoin="round"
+        />
+      );
     }
     default:
       return null;
@@ -486,6 +524,13 @@ const StaticLayer = memo(function StaticLayer({
               ) : null}
               <circle cx={p.x} cy={p.y} r={4.5} fill="var(--handle-bg, #fff)" stroke="var(--handle-line, #2563eb)" strokeWidth={1.8} />
             </g>
+          );
+        }
+        // 边中点手柄（e*）：空心小圆，拖它改这条边的长度，与顶点手柄区分开
+        if (h.id.startsWith("e")) {
+          return (
+            <circle key={h.id} cx={p.x} cy={p.y} r={4.5}
+              fill="var(--handle-bg, #fff)" stroke="var(--handle-line, #2563eb)" strokeWidth={1.6} strokeDasharray="2.4 2" />
           );
         }
         const isVertex = h.id.startsWith("k");

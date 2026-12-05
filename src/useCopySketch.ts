@@ -7,7 +7,7 @@
  */
 import { useCallback, useState } from "react";
 
-import { copyImageToClipboard, dataUrlToBlob, renderExportDataUrl } from "./export/image";
+import { copyImageToClipboard, dataUrlToBlob, renderExportDataUrl, type ExportBg } from "./export/image";
 
 export interface PreviewState {
   src: string;
@@ -19,11 +19,12 @@ export function useCopySketch(
   captureRef: React.RefObject<(() => string) | null>,
   svgRef: React.RefObject<SVGSVGElement | null>,
   onResult: (ok: boolean) => void,
+  exportBg: ExportBg = "paper",
 ) {
   const [preview, setPreview] = useState<PreviewState | null>(null);
 
   const copy = useCallback(() => {
-    const dataUrlPromise = renderExportDataUrl(tab, captureRef.current, svgRef.current).then((r) => r.dataUrl);
+    const dataUrlPromise = renderExportDataUrl(tab, captureRef.current, svgRef.current, exportBg).then((r) => r.dataUrl);
     void copyImageToClipboard(dataUrlPromise.then(dataUrlToBlob)).then(async (res) => {
       if (res.ok) {
         onResult(true);
@@ -36,7 +37,7 @@ export function useCopySketch(
         setPreview(null);
       }
     });
-  }, [tab, captureRef, svgRef, onResult]);
+  }, [tab, captureRef, svgRef, onResult, exportBg]);
 
   return { preview, copy, closePreview: () => setPreview(null) };
 }

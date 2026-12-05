@@ -17,13 +17,19 @@ export interface Snapshot {
   doc: SketchDocument;
 }
 
-export function saveDoc(doc: SketchDocument) {
+/** 自动保存失败的原因：太大写不进（超过上限）/ 存储满或不可用 */
+export type SaveFailure = "too-large" | "storage";
+export type SaveOutcome = "ok" | SaveFailure;
+
+export function saveDoc(doc: SketchDocument): SaveOutcome {
+  const text = JSON.stringify(doc);
+  if (text.length > MAX_CHARS) return "too-large";
   try {
-    const text = JSON.stringify(doc);
-    if (text.length > MAX_CHARS) return;
     localStorage.setItem(DOC_KEY, text);
+    return "ok";
   } catch {
-    // 配额满或隐私模式：静默失败，不影响作图
+    // 配额满或隐私模式：静默失败会影响作图，交给调用方提示
+    return "storage";
   }
 }
 

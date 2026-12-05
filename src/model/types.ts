@@ -6,6 +6,13 @@
 
 export type Point2 = { x: number; y: number };
 
+import type { LayerProps } from "./layerProps";
+import type { SolidShape } from "./solidShape";
+export type { SolidKind, SolidShape } from "./solidShape";
+import type { RegionShape } from "./regionShape";
+export type { LayerProps } from "./layerProps";
+export type { RegionShape } from "./regionShape";
+
 /** 二维坐标范围（世界坐标） */
 export type Range = [number, number];
 
@@ -38,7 +45,14 @@ export interface FunctionShape {
   type: "function";
   /** 形如 "sin(x)" 或 "x^2"，因变量固定为 y */
   expr: string;
+  /** 旧字段：采样区间；有 domain 时以 domain 为准 */
   xRange: Range;
+  /** 定义域（可选）：设了就只画这一段；不设则跟着视口铺满 */
+  domain?: Range;
+  /** 角度制：sin/cos/tan 的入参按角度解释（缺省按弧度，旧图行为不变） */
+  deg?: boolean;
+  /** 分段函数：每段自己的表达式与区间；有它时忽略 domain/xRange */
+  pieces?: Piece[];
   /** 公式来源（由函数面板绘制时写入，用于统一列出与清除） */
   source?: string;
   /** 线型：虚线 */
@@ -54,6 +68,8 @@ export interface PolarShape {
   expr: string;
   /** θ 的范围，默认 0..2π */
   tRange: Range;
+  /** 角度制：表达式里的三角函数按角度解释 */
+  deg?: boolean;
   source?: string;
   dashed?: boolean;
   color: string;
@@ -66,6 +82,8 @@ export interface ParametricShape {
   xExpr: string;
   yExpr: string;
   tRange: Range;
+  /** 角度制：表达式里的三角函数按角度解释 */
+  deg?: boolean;
   /** 公式来源（由函数面板绘制时写入） */
   source?: string;
   /** 线型：虚线 */
@@ -85,6 +103,8 @@ export interface ImplicitShape {
   expr: string;
   xRange: Range;
   yRange: Range;
+  /** 角度制：表达式里的三角函数按角度解释 */
+  deg?: boolean;
   /** 公式来源（由函数面板绘制时写入） */
   source?: string;
   /** 线型：虚线 */
@@ -98,6 +118,8 @@ export interface PointShape {
   x: number;
   y: number;
   color: string;
+  /** 取自哪条曲线（曲线 id）：有它就能一键画切线 */
+  on?: string;
 }
 
 export interface LineShape {
@@ -109,6 +131,8 @@ export interface LineShape {
   y2: number;
   /** 线型：虚线 */
   dashed?: boolean;
+  /** 测量线：画成细虚线并在中点挂长度标签（「测量」工具画出来的） */
+  measure?: boolean;
   color: string;
 }
 
@@ -269,27 +293,46 @@ export interface ImageShape {
   aspect?: number;
 }
 
-export type SolidKind =
-  | "cone" | "cylinder" | "sphere" | "pyramid" | "torus"
-  | "cube" | "box" | "frustum" | "prismFrustum" | "hemisphere";
-
-export interface SolidShape {
-  id: string;
-  type: "solid";
-  kind: SolidKind;
-  /** 各模型参数，键随 kind 不同 */
-  params: Record<string, number>;
-  color: string;
+/** 分段函数的一段：from / to 的端点可开可闭 */
+export interface Piece {
+  expr: string;
+  from: number;
+  to: number;
+  fromOpen?: boolean;
+  toOpen?: boolean;
 }
 
-/** 图层与可见性：所有图形通用（缺省 = 图层 0 / 可见 / 未锁） */
-export interface LayerProps {
-  /** 图层序号：0 起，越大越靠上 */
-  layer?: number;
-  /** 隐藏：不渲染、不参与命中与导出 */
-  hidden?: boolean;
-  /** 锁定：不可选中、拖动、擦除（图片的 locked 语义为「防误擦」，仍可选中以解锁） */
-  locked?: boolean;
+/** 文字 / 公式：锚在基线上，(x, y) 为第一行文字的起点 */
+export interface TextShape {
+  id: string;
+  type: "text";
+  x: number;
+  y: number;
+  text: string;
+  /** 字号（世界单位）；渲染时按当前缩放换算成屏幕像素 */
+  size: number;
+  color: string;
+  /** 水平对齐，默认左对齐 */
+  align?: "left" | "center" | "right";
+  /** 作为 LaTeX 公式排版；text 里存公式原文 */
+  latex?: boolean;
+  /** 排版后的 SVG 内容（MathJax 输出的 <g> 子标记） */
+  svg?: string;
+  /** 排版尺寸，单位是 1/1000 em */
+  svgW?: number;
+  svgH?: number;
+  /** 旋转角（弧度，绕文字中心） */
+  rot?: number;
+  /** 锚定到某个图形的某个位置：顶点字母、长度 / 半径 / 面积 / 坐标标签 */
+  anchor?: LabelAnchor;
+}
+
+/** 标签锚点：shapeId + 角色（vertex:0 / value:length …），dx/dy 是相对锚点的偏移 */
+export interface LabelAnchor {
+  shapeId: string;
+  role: string;
+  dx: number;
+  dy: number;
 }
 
 export type Shape = (
@@ -311,6 +354,8 @@ export type Shape = (
   | PolyShape
   | ImageShape
   | SolidShape
+  | TextShape
+  | RegionShape
 ) &
   LayerProps;
 

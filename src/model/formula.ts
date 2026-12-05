@@ -8,9 +8,10 @@
  *
  * 用轻量自研求值器 expr.ts 做编译与求值（替代 mathjs 以大幅减小包体积）。
  */
+import { parseInequality } from "./region";
 import { compileExpr, type EvalFn } from "./expr";
 
-import type { CircleShape, EllipseShape, FunctionShape, ImplicitShape, ParametricShape, PolarShape, Point2, Shape } from "./types";
+import type { CircleShape, EllipseShape, FunctionShape, ImplicitShape, ParametricShape, PolarShape, Point2, RegionShape, Shape } from "./types";
 import { newId, PALETTE } from "./types";
 
 export type ParseResult =
@@ -20,6 +21,7 @@ export type ParseResult =
   | { kind: "parametric"; shape: ParametricShape }
   | { kind: "polar"; shape: PolarShape }
   | { kind: "implicit"; shape: ImplicitShape }
+  | { kind: "region"; shape: RegionShape }
   | { kind: "error"; message: string };
 
 /** 将常见数学写法规范化为可解析形式 */
@@ -54,12 +56,13 @@ export function normalize(input: string): string {
 const compileCache = new Map<string, EvalFn>();
 
 /** 安全编译表达式，返回求值函数（带缓存） */
-/** 编译表达式（供采样模块复用） */
-export function safeCompile(expr: string): EvalFn {
-  const cached = compileCache.get(expr);
+/** 编译表达式（供采样模块复用）；deg 为角度制开关，缓存按两者分开 */
+export function safeCompile(expr: string, deg = false): EvalFn {
+  const key = deg ? `deg|${expr}` : expr;
+  const cached = compileCache.get(key);
   if (cached) return cached;
-  const compiled = compileExpr(expr);
-  compileCache.set(expr, compiled);
+  const compiled = compileExpr(expr, deg);
+  compileCache.set(key, compiled);
   return compiled;
 }
 
@@ -260,10 +263,29 @@ function tryFunction(raw: string, color: string): FunctionShape | null {
   };
 }
 
-export function parseFormula(input: string, color: string = PALETTE[0] ?? "#2563eb"): ParseResult {
+/** 能记角度制的曲线：显函数、参数方程、极坐标、隐函数 */
+const DEG_KINDS = new Set(["function", "parametric", "polar", "implicit"]);
+
+export function parseFormula(
+  input: string,
+  color: string = PALETTE[0] ?? "#2563eb",
+  deg = false,
+): ParseResult {
   const raw = input.trim();
   if (!raw) return { kind: "error", message: "请输入公式" };
 
+  const parsed = parseCurve(raw, color);
+  // 角度制：图形自己记住这个开关，之后回放/导出都按它算
+  if (deg && parsed.kind !== "error" && DEG_KINDS.has(parsed.shape.type)) {
+    return { ...parsed, shape: { ...parsed.shape, deg: true } } as ParseResult;
+  }
+  return parsed;
+}
+
+function parseCurve(raw: string, color: string): ParseResult {
+  // 不等式先认：y < x^2 这种不是函数，交给区域填充
+  const ineq = parseInequality(raw, color);
+  if (ineq) return { kind: "region", shape: ineq };
   // 顺序很重要：参数方程 > 圆方程 > 椭圆方程 > 函数
   const param = tryParametric(raw, color);
   if (param) return { kind: "parametric", shape: param };

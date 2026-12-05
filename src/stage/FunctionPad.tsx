@@ -179,18 +179,41 @@ export function FunctionPad(props: Props) {
   // 输入法（尤其是中文/拼音）组字期间，DOM 里的文字不会进 React state。
   // 若此时因为键盘弹起触发一次重渲染，受控输入会把刚打的字抹掉——表现就是「打字没反应」。
   // 所以这里让 DOM 持有文字：只有主动改（按键/清空/绘制后重置）才写回，组字结束再同步。
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
+
+  /** 输入框跟着内容长高：最多 5 行，再多就在框里上下滚动（长公式能看全、能拖） */
+  const fitField = () => {
+    const el = inputRef.current;
+    if (!el) return;
+    const border = el.offsetHeight - el.clientHeight;
+    el.style.height = "auto";
+    // scrollHeight 不含边框：少补这两像素就会出现「明明只有两行却滚动」的假滚动条
+    el.style.height = `${Math.min(el.scrollHeight + border, 132)}px`;
+  };
 
   // 程序化修改：同时更新 state 与 DOM（DOM 与 state 始终一致，组字期间除外）
   const setExpr = (next: string) => {
     setExprState(next);
     if (inputRef.current) inputRef.current.value = next;
+    // 清空/重置后高度要收回去（等 DOM 写完再量）
+    requestAnimationFrame(() => fitField());
   };
 
   // 代入求值：x 取一个值，用同一套求值器算结果
   const [xValue, setXValue] = useState("1");
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  /** 点结果复制数值：算式长的时候，抄结果比手抄整行方便 */
+  const copyResult = () => {
+    if (!result?.ok) return;
+    const value = result.text.includes(" = ") ? result.text.split(" = ").pop() ?? "" : result.text;
+    void navigator.clipboard?.writeText(value).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1200);
+    }).catch(() => {});
+  };
 
   /** 提交给画布：成功则清空草稿，失败保留以便修改 */
   const draw = () => {
@@ -209,10 +232,12 @@ export function FunctionPad(props: Props) {
     }
     try {
       const value = compileExpr(expr)({ x: 0, t: 0, pi: Math.PI, e: Math.E });
-      const text = Number.isFinite(value)
-        ? `= ${Math.abs(value) >= 1e6 || (Math.abs(value) < 1e-4 && value !== 0) ? value.toExponential(6) : String(Math.round(value * 1e6) / 1e6)}`
-        : "无法计算";
-      setResult({ ok: Number.isFinite(value), text });
+      const shown = Math.abs(value) >= 1e6 || (Math.abs(value) < 1e-4 && value !== 0)
+        ? value.toExponential(6)
+        : String(Math.round(value * 1e6) / 1e6);
+      // 短算式连式子一起显示（2+3×4 = 14），长算式只显示结果，免得一屏都是字
+      const head = expr.trim().length <= 32 ? `${expr.trim()} = ` : "= ";
+      setResult({ ok: Number.isFinite(value), text: Number.isFinite(value) ? `${head}${shown}` : "无法计算" });
     } catch {
       setResult({ ok: false, text: "算式有误" });
     }
@@ -258,7 +283,7 @@ export function FunctionPad(props: Props) {
 
   return (
     <div
-      className={`fnpad${compact ? " fnpad-compact" : ""}`}
+      className={`fnpad${compact ? " fnpad-compact" : ""}${mode === "calc" ? " fnpad-calc" : ""}`}
       role="dialog"
       aria-label="函数输入"
       ref={padRef}
@@ -320,27 +345,44 @@ export function FunctionPad(props: Props) {
         </div>
       ) : (
         <p className="fnpad-empty">
-          函数：sin(x)+x/2 · 方程：x^2+y^2=1、xy=1 · 参数方程：x=cos(t),y=sin(t) · 极坐标：r=1+cos(t)
-          <br />三角函数用弧度，写角度加 °（如 tan60°）
+          {mode === "calc" ? (
+            <>
+              算式：2+3×4 · sin(30°) · 2^10 · √2 · log(8, 2) · 1/(2+3)
+              <br />按 = 求值；点下面的结果可以复制
+            </>
+          ) : (
+            <>
+              函数：sin(x)+x/2 · 方程：x^2+y^2=1、xy=1 · 参数方程：x=cos(t),y=sin(t) · 极坐标：r=1+cos(t)
+              <br />三角函数用弧度，写角度加 °（如 tan60°）
+            </>
+          )}
         </p>
       )}
 
-      {/* 单行工具条：标签/输入/求值/绘制全部固定高度，永不换行 */}
-      <div className="fnbar">
+      {/* 公式输入：整行铺开、随内容长高（最多 5 行后内部滚动），长公式能看全也能拖 */}
+      <div className="fnbar fnbar-input">
         <span className="fnbar-label">f(x)</span>
-        <input
+        <textarea
           ref={inputRef}
           className="fnbar-field"
+          rows={1}
           defaultValue={expr}
-          onInput={(e) => setExprState(e.currentTarget.value)}
+          onInput={(e) => { setExprState(e.currentTarget.value); fitField(); }}
           onFocus={() => onTypingChange?.(true)}
           onBlur={() => onTypingChange?.(false)}
           onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={(e) => {
             composing.current = false;
             setExprState(e.currentTarget.value);
+            fitField();
           }}
-          onKeyDown={(e) => e.key === "Enter" && draw()}
+          onKeyDown={(e) => {
+            // 回车 = 绘制，不插入换行；Shift+回车才换行（多行写长公式用）
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              draw();
+            }
+          }}
           placeholder="sin(x)+x/2 或 xy=1"
           inputMode="text"
           autoComplete="off"
@@ -348,25 +390,29 @@ export function FunctionPad(props: Props) {
           autoCapitalize="off"
           spellCheck={false}
           enterKeyHint="done"
+          aria-label="公式输入"
         />
+      </div>
+
+      {/* 操作行：整排靠右——左边留白，x 代入值 / 求值 / 绘制依次排到右端 */}
+      <div className="fnbar fnbar-actions">
+        <span className="fnbar-spacer" />
         {mode === "calc" ? null : (
           <>
             <span className="fnbar-label">x</span>
-        <input
-          className="fnbar-x"
-          value={xValue}
-          onChange={(e) => setXValue(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && evaluate()}
-          inputMode="decimal"
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          aria-label="代入的 x 值"
-        />
+            <input
+              className="fnbar-x"
+              value={xValue}
+              onChange={(e) => setXValue(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && evaluate()}
+              inputMode="decimal"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-label="代入的 x 值"
+            />
+            <button type="button" className="fnbar-eq" onClick={evaluate} aria-label="求值" title="代入 x 求值">求值</button>
           </>
-        )}
-        {mode === "calc" ? null : (
-          <button type="button" className="fnbar-eq" onClick={evaluate} aria-label="求值" title="代入 x 求值">求值</button>
         )}
         <button
           type="button"
@@ -375,10 +421,18 @@ export function FunctionPad(props: Props) {
         >{mode === "calc" ? "=" : "绘制"}</button>
       </div>
 
-      {/* 结果行：高度固定，没有结果时显示占位文字，避免出现时撑高 */}
-      <p className={`fnbar-result${result && !result.ok ? " bad" : ""}`}>
-        {result ? result.text : mode === "calc" ? "输入算式后按 = 计算" : "代入 x 后按 = 求值"}
-      </p>
+      {/* 结果区：随内容换行长高（最多 4 行后滚动），点一下复制结果 */}
+      <button
+        type="button"
+        className={`fnbar-result${result && !result.ok ? " bad" : ""}${result?.ok ? "" : " empty"}`}
+        onClick={copyResult}
+        title={result?.ok ? "点一下复制结果" : undefined}
+      >
+        <span className="fnbar-result-text">
+          {result ? result.text : mode === "calc" ? "输入算式后按 = 计算" : "代入 x 后按 = 求值"}
+        </span>
+        {copied ? <span className="fnbar-copied">已复制</span> : null}
+      </button>
 
       {message ? <p className="error fnpad-error">{message}</p> : null}
 

@@ -20,11 +20,11 @@ import type { Point2 } from "../model/types";
  * 手掌实测远大于此，120 只会拦到真正的大面积接触。
  */
 export const PALM_SIZE = 120;
-/** 笔抬起后仍然忽略手指的时间窗（毫秒） */
-export const PEN_HAND_WINDOW = 700;
-/** 误触笔迹的长度上限（屏幕像素）与时长上限（毫秒） */
-const STRAY_LEN = 8;
-const STRAY_MS = 160;
+/** 笔抬起后仍然忽略「手掌大小」触摸的时间窗（毫秒）；手指标记在下面另有判断 */
+export const PEN_HAND_WINDOW = 250;
+/** 误触笔迹的长度上限（屏幕像素）与时长上限（毫秒）；调小一点，别把快速写的小笔画吃掉 */
+const STRAY_LEN = 5;
+const STRAY_MS = 120;
 
 /** 笔的在场状态，由画布层持有并在 pointerdown / pointerup 里更新 */
 export interface PenState {

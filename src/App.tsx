@@ -1,11 +1,8 @@
-import { useRef, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useRef, useCallback, useEffect, useMemo, useState } from "react";
 import { Canvas2D, type CanvasOptions, type Tool } from "./canvas/Canvas2D";
 import type { Viewport } from "./canvas/viewport";
-import { upsertComment } from "./bridge";
-import { downloadDocument, downloadBlob, dataUrlToBlob, renderExportDataUrl } from "./export/image";
-import { buildSketchReport } from "./model/describe";
-import { isFormulaShape, parseFormula } from "./model/formula";
-import { DASHABLE } from "./model/types";
+import { downloadDocument, renderExportDataUrl } from "./export/image";
+import { isFormulaShape } from "./model/formula";
 import {
   DEFAULT_DOCUMENT,
   type PrimitiveType,
@@ -28,7 +25,7 @@ import {
 } from "./settings/model";
 import { SettingsPage } from "./settings/SettingsPage";
 import { fitPanelHeight, useAutoFitHeight } from "./settings/useAutoFit";
-import { PanelHeader } from "./PanelHeader";
+import { PanelHeader, type PanelView } from "./PanelHeader";
 import { ToolRail } from "./stage/ToolRail";
 import { useAppQuickCreate } from "./useQuickCreate";
 import { OptionsDrawer } from "./stage/OptionsDrawer";
@@ -36,7 +33,6 @@ import { ShapesPanel } from "./stage/ShapesPanel";
 import { ShapePicker } from "./stage/ShapePicker";
 import { useShapesPanel } from "./useShapesPanel";
 import { useImageHydration } from "./useImageHydration";
-import { SolidStage } from "./stage/SolidStage";
 import { FunctionPad } from "./stage/FunctionPad";
 import { resolveTheme } from "./theme";
 import { useLassoClipboard } from "./useLassoClipboard";
@@ -46,8 +42,18 @@ import { ImagePreviewLayer } from "./stage/ImagePreviewLayer";
 import { useCopySketch } from "./useCopySketch";
 import { useLayers } from "./useLayers";
 import { HiddenFileInputs } from "./HiddenFileInputs";
-import { readDocumentFile, toExportDoc } from "./io/documents";
-import { useDocAutosave, loadDoc } from "./useDocAutosave";
+import { readDocumentFile } from "./io/documents";
+import { useCardActions } from "./useCardActions";
+import { useAi } from "./ai/useAi";
+import { pageStorage } from "./ai/pageStorage";
+import { TextEditorLayer } from "./stage/TextEditor";
+import { useTextEditing } from "./useTextEditing";
+import { loadDoc } from "./useDocAutosave";
+import { useAutoVertexLabels, useLabelSync, useToggleLabel } from "./useLabels";
+import { useCurveActions } from "./useCurveTools";
+import { useShapeActions } from "./useShapeActions";
+import { useAddFormula } from "./useAddFormula";
+import { AutosaveNotice } from "./stage/AutosaveNotice";
 import { estimateMiniSize, useMiniBarFit } from "./useMiniBarFit";
 import { HistoryDialog } from "./stage/HistoryDialog";
 import { CropDialog } from "./stage/CropDialog";
@@ -58,11 +64,16 @@ import { useOpenAsMini } from "./useOpenAsMini";
 import { useSettingsCloud } from "./settings/useSettingsCloud";
 import { logHostEnv } from "./debug/env";
 import { useImageActions } from "./useImageActions";
-import { toggleImageLock } from "./canvas/imageOps";
 import { LassoBar } from "./stage/LassoBar";
 
-const VIEW_W = 400;
-const VIEW_H = 240;
+const VIEW_W = 400, VIEW_H = 240;
+
+/** AI 页按需加载：Markdown 清洗与请求逻辑不进首屏；不带 AI 的构建里整块去掉 */
+const AI_ENABLED = __AI_ENABLED__;
+const AiPage = AI_ENABLED ? lazy(() => import("./ai/AiPage").then((m) => ({ default: m.AiPage }))) : null;
+
+/** 3D 舞台把 Three.js 一并带进来（约 800KB），第一次切到 3D 才加载 */
+const SolidStage = lazy(() => import("./stage/SolidStage").then((m) => ({ default: m.SolidStage })));
 
 interface AppProps {
   /** 入口传入：系统（或 MN）当前是否深色 */
@@ -72,15 +83,25 @@ interface AppProps {
 }
 
 export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
-  // ---- 文档状态 ----
-  const [doc, setDoc] = useState<SketchDocument>(() => loadDoc() ?? structuredClone(DEFAULT_DOCUMENT));
-  useDocAutosave(doc); const shapes = doc.shapes;
-  const rawSetShapes = useCallback((updater: React.SetStateAction<Shape[]>) => {
-    setDoc((prev) => ({ ...prev, shapes: typeof updater === "function" ? updater(prev.shapes) : updater }));
+  // ---- 设置：本地持久化，改一项存一项（顶点字母开关在建图形之前就要用） ----
+  const [settings, setSettings] = useState<SketchSettings>(loadSettings);
+  const updateSettings = useCallback((patch: Partial<SketchSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveSettings(next);
+      return next;
+    });
   }, []);
 
-  // 撤销/重做：包装 setShapes，所有改图形的操作自动进历史栈
-  const { commit: setShapes, undo, redo, canUndo, canRedo, historyList, jumpBack, clearHistory } = useHistoryShapes(shapes, rawSetShapes);
+  // ---- 文档状态 ----
+  const [doc, setDoc] = useState<SketchDocument>(() => loadDoc() ?? structuredClone(DEFAULT_DOCUMENT));
+  /** 标签按锚点重算位置：图形一移动，顶点字母和数值标签就跟着（含隐藏状态） */
+  const { shapes, rawSetShapes } = useLabelSync(doc, setDoc);
+
+  // 撤销/重做：包装 setShapes，所有改图形的操作自动进历史栈；新图形落地时补顶点字母
+  const { commit, undo, redo, canUndo, canRedo, historyList, jumpBack, clearHistory } = useHistoryShapes(shapes, rawSetShapes);
+  const setShapes = useAutoVertexLabels(commit, settings.autoVertexLabels);
+  const onToggleLabel = useToggleLabel(setShapes);
 
   const [viewport, setViewport] = useState<Viewport>({
     width: VIEW_W,
@@ -90,7 +111,9 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
   });
 
   // ---- UI 状态 ----
-  const [view, setView] = useState<"canvas" | "settings">("canvas");
+  const [view, setView] = useState<PanelView>("canvas");
+  /** 切到 AI 页之前抓的画布快照：AI 页会卸载画布，抓图只能在这一刻做 */
+  const [canvasShot, setCanvasShot] = useState<string | null>(null);
   const [tab, setTab] = useState<"2d" | "fn" | "3d">("2d");
   const [tool, setTool] = useState<Tool>("select");
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -120,8 +143,6 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
 
   const [currentLayer, setCurrentLayer] = useState(0);
   const layerOps = useLayers(shapes, setShapes, currentLayer, setCurrentLayer);
-  const { preview, copy: onCopyPng, closePreview } = useCopySketch(tab, captureRef, svgRef, (ok) =>
-    showToast(ok ? "草图图片已复制：去卡片批注长按粘贴即可" : "复制受限：已改为长按保存"));
 
   // 卡片菜单命令通道的转发 ref：hook 回调只引用 ref，实际行为在后面绑定（避免闭包 TDZ）
   const cardImportRef = useRef<((nid: string) => void) | null>(null);
@@ -135,42 +156,57 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
       else if (id === "annotate") cardWriteRef.current?.(noteid);
       else showToast("目标卡已切换为点选的卡片");
     },
-    onExcerpt: (noteid) => {
-      // 做题流程入口：MN 里摘录产生新卡 → 自动设为目标
-      setTargetCard(noteid);
-      showToast("目标卡已切换为刚摘录的卡片");
-    },
   });
 
-  /** 顶栏「同步」：把目标卡对齐到 MN 里当前聚焦/点选的卡 */
-  const onSyncTargetCard = useCallback(async () => {
-    try {
-      const fid = await refreshContext();
-      showToast(fid ? "已同步：目标 = MN 当前聚焦卡" : "MN 里没有聚焦的卡片：请先在脑图/文档里点开一张卡再同步");
-    } catch (e) {
-      showToast(`同步失败：${e instanceof Error ? e.message : "未知错误"}`);
-    }
-  }, [refreshContext, showToast]);
-
   // ---- 设置：本地持久化，改一项存一项 ----
-  const [settings, setSettings] = useState<SketchSettings>(loadSettings);
-  const updateSettings = useCallback((patch: Partial<SketchSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      saveSettings(next);
-      return next;
-    });
-  }, []);
   const resetSettings = useCallback(() => {
     clearStoredSettings();
     setSettings({ ...DEFAULT_SETTINGS });
     showToast("已恢复默认设置");
   }, [showToast]);
 
+  // 复制/导出图共用同一个底色设置，深色卡片上选「透明」不会留白块
+  const { preview, copy: onCopyPng, closePreview } = useCopySketch(tab, captureRef, svgRef, (ok) =>
+    showToast(ok ? "草图图片已复制：去卡片批注长按粘贴即可" : "复制受限：已改为长按保存"), settings.exportBg);
+
+  // 卡片读写与 AI 接线各自集中在一处，App 只做串联与布局
+  const { onSyncTargetCard, onExportPng, onWriteToMN, docToExport } = useCardActions({
+    shapes,
+    doc,
+    viewport,
+    gridStep: settings.gridStep,
+    tab,
+    captureRef,
+    svgRef,
+    targetCard,
+    refreshContext,
+    showToast,
+    exportBg: settings.exportBg,
+  });
+  const ai = useAi({ shapes, setShapes, viewport, setViewport, targetCard, showToast, canvasShot });
+
+  /** 切页：去 AI 页时先给画布留一张快照，供「附带画布」使用 */
+  const onViewChange = useCallback((next: PanelView) => {
+    if (next === "ai") {
+      void renderExportDataUrl(tab, captureRef.current, svgRef.current)
+        .then((r) => setCanvasShot(r.dataUrl))
+        .catch(() => setCanvasShot(null));
+    }
+    setView(next);
+  }, [tab]);
+
+  // 从设置页改完 AI 配置后切到 AI 页：重新读一次，别用旧配置
+  const reloadAiConfig = ai.reloadConfig;
+  useEffect(() => {
+    if (view === "ai") reloadAiConfig();
+  }, [view, reloadAiConfig]);
+
   // 设置直接作为绘制参数的单一来源，避免画布与设置页各存一份导致不同步
   const color = settings.shapeColor;
   const penWidth = settings.penWidth;
   const placeSides = settings.polygonSides;
+
+  const textEdit = useTextEditing({ color, layer: currentLayer, setShapes, setSelectedId });
 
   const canvasOptions: CanvasOptions = useMemo(() => ({
     // 空白画布 = 连网格和刻度一起关掉，只剩一张纸
@@ -185,6 +221,7 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
     dashStyle: settings.dashStyle,
     allowTouchDraw: settings.allowTouchDraw,
     palmReject: settings.palmReject,
+    debug: settings.debug,
   }), [settings]);
 
   // 面板尺寸记忆与收起/关闭（右下角把手拖动缩放）
@@ -225,24 +262,10 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
   }, [expand, expandWithCurtain]);
 
   // ---- 公式添加（由函数面板传入表达式，返回是否成功） ----
-  const onAddFormula = useCallback((src: string): { ok: boolean } => {
-    const result = parseFormula(src, color);
-    if (result.kind === "error") {
-      setFormulaMsg(result.message);
-      return { ok: false };
-    }
-    setShapes((prev) => [...prev, result.shape]);
-    setFormulaMsg("");
-    // 在函数面板里连续绘制时不切走，切回 2D 反而会把面板关掉
-    setTab((cur) => (cur === "fn" ? "fn" : "2d"));
-    showToast("已添加公式图形");
-    return { ok: true };
-  }, [color, setShapes, showToast]);
-
-  const onDeleteShape = useCallback((id: string) => {
-    setShapes((prev) => prev.filter((x) => x.id !== id));
-    setSelectedId((cur) => (cur === id ? null : cur));
-  }, [setShapes]);
+  const onAddFormula = useAddFormula({
+    color, deg: settings.angleUnit === "deg", setShapes, setTab,
+    setMessage: setFormulaMsg, onToast: showToast,
+  });
 
   // 套索多选 + 剪贴板（复制 / 剪切 / 粘贴 / 删除）
   const quickCreate = useAppQuickCreate({ viewport, color, layer: currentLayer, setShapes, onSelect: setSelectedId, onToast: showToast });
@@ -250,6 +273,7 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
   const { shapesOpen, shapesAnchor, openShapes, closeShapes, onToggleHidden } = useShapesPanel(setShapes, setSelectedId);
   const imgVersion = useImageHydration(shapes);
   const lasso = useLassoClipboard(shapes, setShapes, showToast);
+  const curveTools = useCurveActions(shapes, lasso.selectionIds, setShapes, viewport.xRange, color, showToast);
 
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -276,19 +300,9 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
     setShapes((prev) => prev.map((s) => (s.id === id ? updater(s) : s)));
   }, [setShapes]);
 
-  /** 切换某个已有图形的虚线线型 */
-  const onToggleDashed = useCallback((id: string) => {
-    setShapes((prev) => prev.map((x) => {
-      if (x.id !== id || !DASHABLE.has(x.type)) return x;
-      const cur = "dashed" in x && x.dashed;
-      return { ...x, dashed: !cur } as typeof x;
-    }));
-  }, [setShapes]);
-
-  /** 切换图片锁定（锁定后橡皮擦不掉，仍可拖动缩放） */
-  const onToggleImageLock = useCallback((id: string) => {
-    setShapes((prev) => toggleImageLock(prev, id, showToast));
-  }, [setShapes, showToast]);
+  // 删除 / 虚线 / 图片锁定 / 立体展开图：集中在一处
+  const shapeActions = useShapeActions(setShapes, setSelectedId, setTab, showToast);
+  const { remove: onDeleteShape, toggleDashed: onToggleDashed, toggleLock: onToggleImageLock } = shapeActions;
   /** 等比缩放 / 默认大小 / 按真实比例校正（集中 hook） */
   const { onResizeImage, onFitImage, onNormalizeImage } = useImageActions(shapes, setShapes, viewport, showToast);
 
@@ -329,37 +343,7 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
     }
   }, [updateSettings, showToast]);
 
-  // ---- 导出 PNG ----
-  const onExportPng = async () => {
-    try {
-      const { dataUrl, name } = await renderExportDataUrl(tab, captureRef.current, svgRef.current);
-      downloadBlob(dataUrlToBlob(dataUrl), name);
-      showToast("PNG 已导出；想作为子卡插图，可在 MN 里给当前卡添加子卡后插入该图");
-    } catch (e) {
-      showToast(`导出失败：${e instanceof Error ? e.message : "未知错误"}`);
-    }
-  };
-
-  // ---- 写入 MN（降级：公式/说明写批注；noteidArg 供卡片菜单命令直接指定目标卡） ----
-  const onWriteToMN = async (noteidArg?: string) => {
-    const fresh = noteidArg ? null : await refreshContext();
-    const nid = noteidArg ?? fresh ?? targetCard;
-    if (!nid) {
-      showToast("请先在 MN 里点选卡片（或在卡片菜单点「设为草图目标卡」）");
-      return;
-    }
-    if (shapes.every((s) => s.type === "coord")) {
-      showToast("画布是空的：先画点内容再写入");
-      return;
-    }
-    try {
-      // upsert：同一张卡已有草图批注时改写它，不重复堆叠
-      const res = await upsertComment(nid, buildSketchReport(shapes));
-      showToast(res.ok ? "已写入批注（更新上次的草图纸）" : `写入失败：${res.error ?? ""}`);
-    } catch (e) {
-      showToast(`写入失败：${e instanceof Error ? e.message : "未知错误"}`);
-    }
-  };
+  // ---- 导出 PNG / 写入批注：抽到 useCardActions ----
 
   // 卡片菜单命令的行为绑定：每次渲染更新 ref 指向最新闭包
   useEffect(() => {
@@ -379,16 +363,12 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
 
   const resolvedTheme = resolveTheme(settings.theme, systemDark, mnTheme);
 
-  const docToExport = useMemo(
-    () => toExportDoc(doc, viewport, settings.gridStep),
-    [doc, viewport, settings.gridStep],
-  );
-
   return (
     <main className={`panel theme-${resolvedTheme}`} ref={autoFitRef}>
       <PanelHeader
         view={view}
-        onViewChange={setView}
+        onViewChange={onViewChange}
+        aiEnabled={AI_ENABLED}
         onCollapse={onCollapse}
         onExpand={onExpand}
         onClose={close}
@@ -408,10 +388,9 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
         onClose={() => setPasteOpen(false)}
         onImage={(file) => { setPasteOpen(false); void onImportImage(file); }}
       />
-      {cropSrc ? (
-        <CropDialog src={cropSrc} onCancel={() => setCropSrc(null)} onConfirm={(rect) => { void onCropConfirm(rect); }} />
-      ) : null}
+      {cropSrc ? <CropDialog src={cropSrc} onCancel={() => setCropSrc(null)} onConfirm={(rect) => { void onCropConfirm(rect); }} /> : null}
       {toast ? <div className="toast" role="status">{toast}</div> : null}
+      <AutosaveNotice doc={doc} onExport={() => downloadDocument(docToExport)} />
       <ImagePreviewLayer src={preview?.src ?? null} reason={preview?.reason} onClose={closePreview} onExport={() => { void onExportPng(); }} />
       {/* 窗口拖动缩放中：尺寸预览 HUD（拖动期间不调宿主接口，松手才生效） */}
       {previewSize ? (
@@ -429,6 +408,8 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
             onResetSettings={resetSettings}
             onResetWindow={() => { resetSize(); showToast("窗口尺寸已重置"); }}
             onFitNow={() => { fitPanelHeight(); showToast("已按内容调整高度"); }}
+            onClearAiSessions={ai.chat.clearSessions}
+            aiEnabled={AI_ENABLED}
             data={{
               topic,
               cards,
@@ -442,6 +423,23 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
             }}
           />
         </div>
+      ) : view === "ai" && AI_ENABLED && AiPage ? (
+        <Suspense fallback={<div className="ai-loading">正在加载…</div>}>
+          <AiPage
+            chat={ai.chat}
+            config={ai.config}
+            storage={pageStorage}
+            onConfigSaved={ai.reloadConfig}
+            dark={resolvedTheme === "dark"}
+            onToCanvas={() => setView("canvas")}
+            aiShapeCount={ai.aiCount}
+            onWriteCard={() => { void ai.writeToCard(); }}
+            cardTitle={cards.find((c) => c.noteid === targetCard)?.title ?? null}
+            onToast={showToast}
+            onPresetChange={ai.setActivePreset}
+            onSearchChange={ai.setSearchEnabled}
+          />
+        </Suspense>
       ) : (
         <div className="stage">
           {tab !== "3d" ? (
@@ -464,16 +462,26 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
               penWidth={penWidth}
               options={canvasOptions}
               currentLayer={currentLayer}
+              onRequestText={textEdit.openAt}
+              onEditText={textEdit.openEdit}
             />
           ) : (
-            <SolidStage
-              dark={resolvedTheme === "dark"}
-              onExportPng={() => { void onExportPng(); }}
-              solid={solid}
-              onPick={onPickSolid}
-              onParam={updateSolidParam}
-              onReady={(fn) => { captureRef.current = fn; }}
-            />
+            <Suspense fallback={<div className="solid-loading">正在载入三维…</div>}>
+              <SolidStage
+                dark={resolvedTheme === "dark"}
+                onExportPng={() => { void onExportPng(); }}
+                solid={solid}
+                onPick={onPickSolid}
+                onParam={updateSolidParam}
+                onReady={(fn) => { captureRef.current = fn; }}
+                onNet={shapeActions.addNet}
+                panelSide={settings.solidPanelSide}
+                panelOpen={settings.solidPanelOpen}
+                onTogglePanel={() => updateSettings({ solidPanelOpen: !settings.solidPanelOpen })}
+                display={{ grid: settings.solidGrid, axes: settings.solidAxes, edges: settings.solidEdges }}
+                vertexLabels={settings.autoVertexLabels}
+              />
+            </Suspense>
           )}
 
           <StageTopBar
@@ -546,6 +554,8 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
               onPaste={lasso.paste}
               onDelete={() => { lasso.erasePicked(); setSelectedId(null); }}
               onClear={lasso.clear}
+              onFillBetween={curveTools.fillBetween}
+              onIntersect={curveTools.intersect}
             />
             </>
           ) : null}
@@ -569,6 +579,8 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
               onColor={onShapeColor}
               shapes={shapes} selectedId={selectedId}
               onUpdateShape={onUpdateShape}
+              onToggleLabel={onToggleLabel}
+              onTangent={curveTools.tangent}
               layers={layerOps}
               currentLayer={currentLayer}
               onSelectLayer={setCurrentLayer}
@@ -592,6 +604,8 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
               onSelect={setSelectedId} onDeleteShape={onDeleteShape} onToggleDashed={onToggleDashed}
               onToggleImageLock={onToggleImageLock} onToggleHidden={onToggleHidden} onClose={closeShapes} />
           ) : null}
+
+          <TextEditorLayer edit={textEdit} onTyping={setTyping} />
         </div>
       )}
 

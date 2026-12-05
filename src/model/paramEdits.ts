@@ -52,6 +52,7 @@ export const pointPatch = (axis: "x" | "y", value: number) => ({ [axis]: value }
 export function anchorOf(s: Shape): { x: number; y: number } | null {
   switch (s.type) {
     case "point": return { x: s.x, y: s.y };
+    case "text": return { x: s.x, y: s.y };
     case "line":
     case "ray": return { x: s.x1, y: s.y1 };
     case "rect": return { x: s.x1, y: s.y1 };

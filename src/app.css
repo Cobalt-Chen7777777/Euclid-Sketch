@@ -93,10 +93,21 @@ body {
   flex: 1;
   min-height: 0;
 }
+/* 3D 分块首次加载的占位，尺寸跟着舞台走，避免切过去时闪一下布局 */
+.solid-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
 .stage-scroll {
   position: absolute;
   inset: 0;
   overflow: auto;
+  /* 滚动条出现/消失不再改变内容宽度，避免整块内容跟着左右跳 */
+  scrollbar-gutter: stable;
   display: grid;
   gap: 10px;
   /* 顶部留出悬浮的 2D/3D 胶囊，避免压住第一行内容 */
@@ -122,6 +133,44 @@ body {
 
 
 .topic { margin: 0; color: #6b655d; font-size: 12px; }
+.solid-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.solid-label {
+  position: absolute;
+  left: 0; top: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #d2563b;
+  background: rgba(255, 253, 248, .82);
+  border-radius: 5px;
+  padding: 0 3px;
+  line-height: 1.5;
+}
+/* 面板里的模型库：窄了就两列、宽了三列，尽量少占竖向空间 */
+.solid-panel .solid-models {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 6px;
+}
+.solid-panel .solid-card {
+  padding: 6px 4px;
+  font-size: 11.5px;
+  gap: 3px;
+}
+.solid-panel .solid-icon { font-size: 14px; }
+.solid-panel .solid-toolbar { flex-wrap: wrap; }
+
+.solid-metrics {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink, #2a2723);
+  font-variant-numeric: tabular-nums;
+}
 .hint { margin: 4px 0; color: #8a8377; font-size: 11px; line-height: 1.5; }
 .error { margin: 4px 0; color: #dc2626; font-size: 12px; }
 .empty { color: #9a9286; text-align: center; padding: 40px 0; font-size: 13px; }
@@ -144,6 +193,39 @@ body {
   border-radius: 8px;
   font-size: 13px;
   text-align: center;
+}
+
+/* 自动保存失败：常驻在底部，带「导出」出口；toast 只活 2 秒，说不了数据安全 */
+.save-warning {
+  position: fixed;
+  left: 8px; right: 8px;
+  bottom: 8px;
+  z-index: 31;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #b4402c;
+  color: #fff;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .28);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.save-warning-text { flex: 1; min-width: 0; }
+.save-warning .chip {
+  flex: none;
+  background: rgba(255, 255, 255, .18);
+  border-color: rgba(255, 255, 255, .34);
+  color: #fff;
+}
+.save-warning-close {
+  flex: none;
+  width: 22px; height: 22px;
+  display: grid; place-items: center;
+  border: 0; border-radius: 6px;
+  background: transparent; color: #fff;
+  font-size: 16px; line-height: 1;
 }
 
 .section {
@@ -236,7 +318,114 @@ body {
 }
 .solid-card .solid-icon { font-size: 22px; color: var(--muted); }
 .solid-card.active { border-color: #2563eb; background: var(--tint); color: var(--tint-ink); }
-.solid-mount { border: 1px solid #e2ddd3; border-radius: 8px; overflow: hidden; touch-action: none; }
+/* 3D 舞台：画布铺满，参数面板浮在一侧，可收起 */
+.solid-stage {
+  /* 面板宽度：窄面板自动收窄，保证模型那边至少还剩一半多一点 */
+  --solid-panel-w: clamp(180px, 44%, 250px);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.solid-canvas-area {
+  position: absolute;
+  inset: 44px 8px 8px;
+  display: flex;
+  align-items: stretch;
+  transition: right .22s ease, left .22s ease;
+}
+/* 面板展开时，画布让出面板那一侧：模型始终完整可见；收起后自动铺满 */
+.solid-stage[data-side="right"][data-open="true"] .solid-canvas-area {
+  right: calc(var(--solid-panel-w) + 14px);
+}
+.solid-stage[data-side="left"][data-open="true"] .solid-canvas-area {
+  left: calc(var(--solid-panel-w) + 14px);
+}
+
+.solid-canvas-area .solid-mount {
+  flex: 1 1 auto;
+  height: auto; /* 交给 flex 撑满，别再走固定高度 */
+}
+.solid-canvas-area .empty {
+  margin: auto;
+}
+.solid-panel {
+  position: absolute;
+  top: 44px;
+  bottom: 8px;
+  width: var(--solid-panel-w);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(30, 25, 18, .16);
+  transition: transform .22s ease, opacity .18s ease;
+}
+.solid-stage[data-side="right"] .solid-panel { right: 8px; }
+.solid-stage[data-side="left"] .solid-panel { left: 8px; }
+.solid-panel.closed { opacity: 0; pointer-events: none; }
+.solid-stage[data-side="right"] .solid-panel.closed { transform: translateX(calc(100% + 12px)); }
+.solid-stage[data-side="left"] .solid-panel.closed { transform: translateX(calc(-100% - 12px)); }
+.solid-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+}
+/* 收起/展开把手：贴在面板那一侧，收起后仍在画面边缘 */
+.solid-panel-tab {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 7;
+  width: 22px;
+  height: 60px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  box-shadow: 0 4px 14px rgba(30, 25, 18, .12);
+  transition: right .22s ease, left .22s ease;
+}
+.solid-stage[data-side="right"] .solid-panel-tab { right: 8px; }
+.solid-stage[data-side="right"] .solid-panel-tab.open { right: calc(var(--solid-panel-w) + 12px); }
+.solid-stage[data-side="left"] .solid-panel-tab { left: 8px; }
+.solid-stage[data-side="left"] .solid-panel-tab.open { left: calc(var(--solid-panel-w) + 12px); }
+
+.solid-mount {
+  position: relative;
+  /* 高度必须由这里定：放在网格里时 100% 会解析成 0，iPad 上 3D 区域整个塌掉。
+     只跟面板宽度走、不跟 vh 走——跟 vh 会形成「内容高度 → mn.fit 改面板高 → vh 变 → 3D 区变高」的回路，
+     真机上就表现成拖动尺寸时界面左右/上下抖 */
+  height: clamp(260px, 42vw, 460px);
+  border: 1px solid #e2ddd3;
+  border-radius: 8px;
+  overflow: hidden;
+  touch-action: none;
+}
+/* 画布绝对定位铺满：它不参与布局，容器高度就不会被它带着抖 */
+.solid-mount canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; z-index: 0; }
+/* 拖动尺寸的实时读数：贴在左下角，深底白字，不挡模型 */
+.solid-hud {
+  position: absolute;
+  left: 10px; bottom: 10px;
+  z-index: 3;
+  pointer-events: none;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(24, 21, 17, .86);
+  color: #fff;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
 .solid-error { display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; color: #dc2626; font-size: 13px; line-height: 1.6; background: #fef2f2; }
 .params { display: grid; gap: 8px; }
 .param-row { display: grid; grid-template-columns: 70px 1fr 36px; gap: 8px; align-items: center; font-size: 12px; }
@@ -736,7 +925,8 @@ button.with-icon svg { flex: none; }
   position: absolute;
   left: 58px; top: 8px; bottom: 8px;
   width: min(300px, calc(100% - 70px));
-  z-index: 16;
+  /* 高于框选条（18）：两者会叠在一起，抽屉里的按钮得点得到 */
+  z-index: 20;
   display: flex; flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -927,15 +1117,17 @@ button.with-icon svg { flex: none; }
 }
 .fnpad-empty { margin: 0; font-size: 11px; color: var(--muted); }
 
-/* 单行工具条：所有控件固定 32px 高、nowrap，缩放窗口永远是一行 */
+/* 工具条：公式一行铺满、操作一行跟在下面 */
 .fnbar {
   display: flex;
   align-items: center;
   gap: 5px;
   flex-wrap: nowrap;
   min-width: 0;
-  overflow: hidden;
 }
+.fnbar-input { align-items: flex-start; }
+.fnbar-actions { gap: 6px; }
+.fnbar-spacer { flex: 1 1 auto; }
 .fnbar-label {
   flex: none;
   white-space: nowrap;
@@ -943,7 +1135,6 @@ button.with-icon svg { flex: none; }
   font-size: 12px;
   color: var(--muted);
 }
-.fnbar-field,
 .fnbar-x {
   height: 32px;
   box-sizing: border-box;
@@ -956,7 +1147,33 @@ button.with-icon svg { flex: none; }
   color: var(--ink);
   min-width: 0;
 }
-.fnbar-field { flex: 1 1 auto; }
+/* 公式输入：可换行、随内容长高，超过 5 行后在框内滚动（可拖动查看） */
+.fnbar-field {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 34px;
+  max-height: 132px;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  resize: none;
+  overflow-y: auto;
+  line-height: 1.35;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-overflow-scrolling: touch;
+}
+/* 焦点圈用主题色，不用浏览器那圈粗黑框 */
+.fnbar-field:focus {
+  outline: 2px solid var(--tint);
+  outline-offset: 1px;
+  border-color: var(--tint-ink);
+}
 .fnbar-x { flex: 0 0 42px; width: 42px; text-align: center; }
 .fnbar-eq {
   flex: 0 0 30px; height: 32px; padding: 0;
@@ -970,18 +1187,40 @@ button.with-icon svg { flex: none; }
   border-radius: 8px;
 }
 /* 结果行：固定 18px 单行，超长省略，不会因为出现结果而撑高 */
+/* 结果区：像一块小显示屏——能换行、能选中、点一下复制，不再是 18px 单行省略 */
 .fnbar-result {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
   margin: 0;
-  height: 18px;
-  line-height: 18px;
+  padding: 6px 8px;
+  min-height: 30px;
+  max-height: 96px;
+  overflow-y: auto;
+  text-align: left;
   font-family: ui-monospace, Menlo, monospace;
-  font-size: 11.5px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-overflow-scrolling: touch;
 }
+.fnbar-result.empty { color: var(--muted); }
 .fnbar-result.bad { color: #c2410c; }
+.fnbar-copied {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--tint-ink);
+}
+/* 算式模式：输入与结果都放大一号，像计算器那样一眼看清 */
+.fnpad-calc .fnbar-field { min-height: 76px; font-size: 14px; }
+.fnpad-calc .fnbar-result { font-size: 15px; min-height: 40px; font-weight: 600; }
 
 /* 函数键：一行 5 个，共 3 行 */
 .fnpad-fnkeys {
@@ -1791,3 +2030,53 @@ body::-webkit-scrollbar,
 .set-emoji { font-size: 15px; color: var(--muted); }
 
 .mini-required-hint { font-size: 11px; color: var(--muted); line-height: 1.5; }
+
+/* ---------- 文字图元 ---------- */
+.shape-text {
+  font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+  /* 数学图的文字不该被选中，否则拖动时会划出一片蓝色高亮 */
+  user-select: none;
+}
+
+/* ---------- 文字编辑器（画布底部浮层） ---------- */
+.text-editor {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 16;
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.text-editor-body { display: grid; gap: 6px; }
+.text-editor-input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 7px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.text-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.text-check { display: flex; align-items: center; gap: 4px; }
+.text-size { display: flex; align-items: center; gap: 6px; }
+.text-size input { width: 96px; }
+.text-editor-actions { display: flex; justify-content: flex-end; gap: 6px; }

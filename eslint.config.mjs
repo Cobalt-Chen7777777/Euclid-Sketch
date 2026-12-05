@@ -305,6 +305,15 @@ export default tseslint.config(
     },
   },
   {
+    files: ["tests/**/*.ts"],
+    languageOptions: {
+      globals: { ...globals.node },
+    },
+    rules: {
+      "no-undef": "off",
+    },
+  },
+  {
     files: ["**/*.d.ts"],
     rules: { "max-lines": "off" },
   },

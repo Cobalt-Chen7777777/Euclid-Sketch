@@ -41,3 +41,4 @@ interface Window {
 }
 
 declare const __MN_NATIVE_BRIDGE__: boolean;
+declare const __AI_ENABLED__: boolean;

@@ -10,23 +10,28 @@ import { CHANGELOG_URL, GITHUB_URL } from "../repo";
 import { APP_VERSION, BUILD_TIME } from "../version";
 import { MINI_ACTIONS, MINI_REQUIRED_ACTIONS } from "../PanelHeader";
 import { CacheSection } from "./CacheSection";
+import { DataSection, type DataActions } from "./DataSection";
 import { DebugSection } from "./DebugSection";
 import { RailCustomizer } from "./RailCustomizer";
+import { SolidRows } from "./SolidRows";
 import {
-  AngleIcon, ChevronIcon, EraserIcon, ExportIcon, GridIcon, ImageIcon, ImportIcon, InfoIcon, MagnetIcon,
+  AngleIcon, ChevronIcon, EraserIcon, ExportIcon, GridIcon, ImageIcon, InfoIcon, MagnetIcon,
   MinimizeIcon, PaletteIcon, PenIcon, PolygonIcon, ResetIcon, RulerIcon, SmoothIcon,
   StrokeWidthIcon, WindowIcon, WriteIcon,
 } from "../icons";
 import { PALETTE } from "../model/types";
+import { AiSettings } from "../ai/AiSettings";
 import { Choice, ColorRow, SettingRow, SettingsGroup, SliderRow, Stepper, Toggle } from "./controls";
+import { formatBuild } from "./format";
 import type { SketchSettings } from "./model";
 
-type SectionId = "canvas" | "pen" | "shape" | "data" | "window";
+type SectionId = "canvas" | "pen" | "shape" | "ai" | "data" | "window";
 
 const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "canvas", label: "画布" },
   { id: "pen", label: "画笔" },
   { id: "shape", label: "图元" },
+  { id: "ai", label: "AI" },
   { id: "data", label: "导出" },
   { id: "window", label: "窗口与关于" },
 ];
@@ -39,18 +44,6 @@ const GRID_STEPS = [
   { value: 100, label: "100" },
 ];
 
-/** 数据与导出相关的能力（画布页不再放这些按钮，避免挤占绘图区） */
-export interface DataActions {
-  topic: string | null;
-  cards: { noteid: string; title: string }[];
-  targetCard: string;
-  onTargetCard: (id: string) => void;
-  canWriteImage: boolean;
-  onImport: () => void;
-  onExport: () => void;
-  onExportPng: () => void;
-  onWrite: () => void;
-}
 
 interface Props {
   onToast: (message: string) => void;
@@ -59,19 +52,16 @@ interface Props {
   onResetSettings: () => void;
   onResetWindow: () => void;
   onFitNow: () => void;
+  /** 清除全部 AI 会话 */
+  onClearAiSessions?: () => void;
+  /** 是否显示 AI 分组（不带 AI 的构建里隐藏） */
+  aiEnabled?: boolean;
   data: DataActions;
 }
 
-/** 构建时间只显示到「日期 时:分」，方便肉眼确认版本新旧 */
-function formatBuild(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 export function SettingsPage({
-  settings, onChange, onResetSettings, onResetWindow, onFitNow, data, onToast,
+  settings, onChange, onResetSettings, onResetWindow, onFitNow, data, onToast, onClearAiSessions,
+  aiEnabled = true,
 }: Props) {
   const [section, setSection] = useState<SectionId>("canvas");
   // 更新检查：idle / checking / 结果
@@ -130,7 +120,7 @@ export function SettingsPage({
       </div>
 
       <nav className="settings-chips" aria-label="设置分类">
-        {SECTIONS.map((item) => (
+        {SECTIONS.filter((item) => item.id !== "ai" || aiEnabled).map((item) => (
           <button
             key={item.id}
             type="button"
@@ -368,6 +358,35 @@ export function SettingsPage({
               title="描边线宽" value={settings.strokeWidth} min={1} max={6} unit=" px"
               onChange={(strokeWidth) => onChange({ strokeWidth })}
             />
+            <SolidRows settings={settings} onChange={onChange} />
+            <SettingRow
+              icon={<AngleIcon />}
+              title="新曲线的角度单位"
+              subtitle="选角度时 sin 30 按 30° 算；每条曲线自己记住，旧图仍按弧度"
+              trailing={
+                <Choice
+                  label="新曲线的角度单位"
+                  value={settings.angleUnit}
+                  options={[
+                    { value: "rad", label: "弧度" },
+                    { value: "deg", label: "角度" },
+                  ]}
+                  onChange={(angleUnit) => onChange({ angleUnit })}
+                />
+              }
+            />
+            <SettingRow
+              icon={<WriteIcon />}
+              title="自动标顶点字母"
+              subtitle="新画的点、矩形、多边形、角度标 A / B / C；已有字母不重排，可拖动改名"
+              trailing={
+                <Toggle
+                  checked={settings.autoVertexLabels}
+                  label="自动标顶点字母"
+                  onChange={(autoVertexLabels) => onChange({ autoVertexLabels })}
+                />
+              }
+            />
             <SettingRow
               icon={<AngleIcon />}
               title="角度吸附特殊角"
@@ -403,57 +422,7 @@ export function SettingsPage({
         </>
       ) : null}
 
-      {section === "data" ? (
-        <>
-          <SettingsGroup title="模型文件" accent="blue">
-            <SettingRow
-              icon={<ImportIcon />}
-              title="导入模型 JSON"
-              subtitle="从「文件」App 选择之前导出的 .json"
-              onClick={data.onImport}
-            />
-            <SettingRow
-              icon={<ExportIcon />}
-              title="导出模型 JSON"
-              subtitle="图形、笔迹与视图范围，可再次导入"
-              onClick={data.onExport}
-            />
-          </SettingsGroup>
-
-          <SettingsGroup title="写入卡片" accent="teal">
-            <SettingRow
-              icon={<WriteIcon />}
-              title="写入到卡片"
-              subtitle={
-                data.cards.length === 0
-                  ? "当前学习集里没有可用卡片"
-                  : data.canWriteImage
-                    ? "已检测到图片写入能力"
-                    : "以「批注 + 手动插入 PNG」方式落地"
-              }
-              trailing={
-                <select
-                  className="set-select"
-                  value={data.targetCard}
-                  aria-label="目标卡片"
-                  onChange={(e) => data.onTargetCard(e.target.value)}
-                >
-                  {data.cards.length === 0 ? <option value="">（无可用卡片）</option> : null}
-                  {data.cards.map((c) => (
-                    <option key={c.noteid} value={c.noteid}>{c.title}</option>
-                  ))}
-                </select>
-              }
-            />
-            <SettingRow
-              icon={<WriteIcon />}
-              title="写入构图说明"
-              subtitle="把画布图形清单写进目标卡片批注；图片用「导出 PNG」手动插入（MN 未开放图片直写接口）"
-              onClick={data.onWrite}
-            />
-          </SettingsGroup>
-        </>
-      ) : null}
+      {section === "data" ? <DataSection settings={settings} onChange={onChange} data={data} /> : null}
 
       {section === "window" ? (
         <>
@@ -565,6 +534,8 @@ export function SettingsPage({
           </SettingsGroup>
         </>
       ) : null}
+
+      {section === "ai" && aiEnabled ? <AiSettings onToast={onToast} onClearSessions={() => onClearAiSessions?.()} /> : null}
     </div>
   );
 }

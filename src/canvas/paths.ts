@@ -23,18 +23,48 @@ export function pathFromPoints(points: { x: number; y: number }[], v: Viewport, 
   return d.trim();
 }
 
-/** 手写笔迹：以采样点为控制点、相邻点中点为端点画二次贝塞尔（不会过冲） */
+/**
+ * 手写笔迹：经过每个采样点的三次贝塞尔（Catmull-Rom 转贝塞尔）。
+ *
+ * 旧写法是「以采样点为控制点、以相邻点中点为端点」的二次贝塞尔——
+ * 它不经过采样点，等于把每个点都削掉一半，快速连笔时笔迹会缩、会发软；
+ * 换成经过采样点、切线取自前后邻点的三次贝塞尔，曲率是连续的，笔锋跟手。
+ * 控制点长度再钳到弦长的 45% 以内，急转弯处不会打结或过冲。
+ */
 export function pathSmoothThrough(points: { x: number; y: number }[], v: Viewport): string {
   if (points.length === 0) return "";
   const sp = points.map((p) => toScreen(p, v)).filter((s) => Number.isFinite(s.x) && Number.isFinite(s.y));
   if (sp.length === 0) return "";
-  if (sp.length === 1) return `M${sp[0]!.x.toFixed(1)},${sp[0]!.y.toFixed(1)}`;
-  let d = `M${sp[0]!.x.toFixed(1)},${sp[0]!.y.toFixed(1)}`;
-  for (let i = 1; i < sp.length - 1; i += 1) {
-    const cur = sp[i]!;
-    const next = sp[i + 1]!;
-    d += ` Q${cur.x.toFixed(1)},${cur.y.toFixed(1)} ${((cur.x + next.x) / 2).toFixed(1)},${((cur.y + next.y) / 2).toFixed(1)}`;
+  const at = (p: { x: number; y: number }) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+  // 只有一个点：画一段极短的线段，配圆头笔帽就是一个墨点。
+  // 只写 M 的话 SVG 不描边，笔按下去第一帧什么都看不到，像「没反应」。
+  if (sp.length === 1) {
+    const p0 = sp[0]!;
+    return `M${at(p0)} l0.01,0`;
   }
-  const last = sp[sp.length - 1]!;
-  return `${d} L${last.x.toFixed(1)},${last.y.toFixed(1)}`;
+  if (sp.length === 2) return `M${at(sp[0]!)} L${at(sp[1]!)}`;
+
+  let d = `M${at(sp[0]!)}`;
+  for (let i = 0; i < sp.length - 1; i += 1) {
+    const p0 = sp[i - 1] ?? sp[i]!;
+    const p1 = sp[i]!;
+    const p2 = sp[i + 1]!;
+    const p3 = sp[i + 2] ?? p2;
+    const chord = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const cap = chord * 0.45;
+    const c1 = clampTo({ x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6 }, p1, cap);
+    const c2 = clampTo({ x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6 }, p2, cap);
+    d += ` C${at(c1)} ${at(c2)} ${at(p2)}`;
+  }
+  return d;
+}
+
+/** 把点钳在中心点半径 cap 以内：急转弯时控制点不会甩出去 */
+function clampTo(p: { x: number; y: number }, center: { x: number; y: number }, cap: number): { x: number; y: number } {
+  const dx = p.x - center.x;
+  const dy = p.y - center.y;
+  const len = Math.hypot(dx, dy);
+  if (len <= cap || len === 0) return p;
+  const k = cap / len;
+  return { x: center.x + dx * k, y: center.y + dy * k };
 }

@@ -32,15 +32,21 @@ function interp(p1: Point2, v1: number, p2: Point2, v2: number): Point2 {
  * 只在跨零点的格子（以及数值波动大的格子）里四分成更小的格子，一路细分到约 1px。
  * 好处是曲线附近点密、空白处不浪费，相切处也不会因为格子太粗而整段消失。
  */
-export function sampleImplicit(shape: ImplicitShape, grid = GRID): Segment[] {
-  const [x0, x1] = shape.xRange;
-  const [y0, y1] = shape.yRange;
-  const key = `i|${shape.expr}|${x0},${x1}|${y0},${y1}|${grid}`;
+function computeImplicit(
+  expr: string,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  grid: number,
+  deg = false,
+): Segment[] {
+  const key = `i|${expr}|${x0},${x1}|${y0},${y1}|${grid}|${deg ? "deg" : "-"}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
   // expr 理论上已在创建时归一（xy → x*y），但旧文档 / 手改数据可能没归一，这里兜一次
-  const fn = compileExpr(normalize(shape.expr));
+  const fn = compileExpr(normalize(expr), deg);
   // 顶点求值缓存：细分时同一顶点会被重复问到
   const seen = new Map<string, number>();
   const V = (x: number, y: number): number => {
@@ -123,6 +129,40 @@ export function sampleImplicit(shape: ImplicitShape, grid = GRID): Segment[] {
   }
   cache.set(key, out);
   return out;
+}
+
+/**
+ * 按图形记录的方框采样（导入的旧数据、需要固定范围的场合）。
+ */
+export function sampleImplicit(shape: ImplicitShape, grid = GRID): Segment[] {
+  const [x0, x1] = shape.xRange;
+  const [y0, y1] = shape.yRange;
+  return computeImplicit(shape.expr, x0, x1, y0, y1, grid, shape.deg);
+}
+
+/**
+ * 按当前视口采样隐函数：缩到哪画到哪，不会停在固定的 ±10 方框里。
+ * 与显函数一样按 2 的幂取窗口、按 1/8 对齐，平移时复用缓存。
+ */
+export function sampleImplicitInView(
+  shape: ImplicitShape,
+  view: { xRange: [number, number]; yRange: [number, number] },
+  grid = GRID,
+): Segment[] {
+  const [vx0, vx1] = view.xRange;
+  const [vy0, vy1] = view.yRange;
+  const span = vx1 - vx0;
+  if (!Number.isFinite(span) || span <= 0) return sampleImplicit(shape, grid);
+  const windowSize = Math.pow(2, Math.ceil(Math.log2(span * 1.3)));
+  const quantum = windowSize / 8;
+  const cx = (vx0 + vx1) / 2;
+  const x0 = Math.round((cx - windowSize / 2) / quantum) * quantum;
+  const x1 = x0 + windowSize;
+  const height = windowSize * ((vy1 - vy0) / span);
+  const yQuantum = height / 8;
+  const cy = (vy0 + vy1) / 2;
+  const y0 = Math.round((cy - height / 2) / yQuantum) * yQuantum;
+  return computeImplicit(shape.expr, x0, x1, y0, y0 + height, grid, shape.deg);
 }
 
 /**

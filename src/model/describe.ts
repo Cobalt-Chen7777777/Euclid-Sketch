@@ -1,16 +1,21 @@
 /** 图形的一句话描述（图形列表与批注文本共用） */
 import type { Shape } from "./types";
+import { describeRegion } from "./region";
 
 export function describeShape(s: Shape): string {
   switch (s.type) {
     case "coord": return "坐标系";
+    case "region": return `区域 ${describeRegion(s)}`;
+    case "function":
+      return s.pieces && s.pieces.length > 0
+        ? `分段函数（${s.pieces.length} 段）`
+        : (s.source ? `函数 ${s.source}` : `函数 ${s.expr}`);
     case "circle": return s.source ? `圆 ${s.source}` : `圆 (${s.cx.toFixed(1)},${s.cy.toFixed(1)}) r=${s.r.toFixed(1)}`;
     case "ellipse": return `椭圆 (${s.cx.toFixed(1)},${s.cy.toFixed(1)}) a=${s.rx.toFixed(1)} b=${s.ry.toFixed(1)}`;
     case "arc": return `圆弧 r=${s.r.toFixed(1)} ${(s.startAngle * 180 / Math.PI).toFixed(0)}°~${(s.endAngle * 180 / Math.PI).toFixed(0)}°`;
     case "rect": return `矩形 (${s.x1.toFixed(1)},${s.y1.toFixed(1)})→(${s.x2.toFixed(1)},${s.y2.toFixed(1)})`;
     case "polygon": return `${s.sides}边形 r=${s.r.toFixed(1)}`;
     case "ray": return `射线 (${s.x1.toFixed(1)},${s.y1.toFixed(1)})→`;
-    case "function": return `f(x) = ${s.expr}`;
     case "parametric": return `x=${s.xExpr}, y=${s.yExpr}`;
     case "polar": return `极坐标 r = ${s.expr}`;
     case "implicit": return s.source ? `方程 ${s.source}` : `F(x,y)=0`;
@@ -27,6 +32,7 @@ export function describeShape(s: Shape): string {
       return `角 ${deg.toFixed(1)}°`;
     }
     case "solid": return `立体模型 ${s.kind}`;
+    case "text": return s.latex ? `公式 ${s.text}` : `文字「${s.text.replace(/\n/g, " ")}」`;
     default: return "图形";
   }
 }

@@ -8,6 +8,7 @@
  *   - 一元正负号
  *   - 括号
  *   - 函数 sin cos tan asin acos atan sqrt abs log ln exp floor ceil round sign
+ *   - 双参数写法：log(x, b) 以 b 为底、nroot(n, x) n 次根（n 为奇数时负数也成立）
  *   - 常量 pi e（以及 π）
  *   - 变量：由调用方在 scope 中提供（如 x、t）
  *
@@ -22,7 +23,8 @@ type Token =
   | { t: "op"; v: string }
   | { t: "lp" }
   | { t: "rp" }
-  | { t: "bar" };
+  | { t: "bar" }
+  | { t: "comma" };
 
 const FUNCTIONS: Record<string, (x: number) => number> = {
   sin: Math.sin, cos: Math.cos, tan: Math.tan,
@@ -30,6 +32,22 @@ const FUNCTIONS: Record<string, (x: number) => number> = {
   sqrt: Math.sqrt, abs: Math.abs,
   log: Math.log10, ln: Math.log, exp: Math.exp,
   floor: Math.floor, ceil: Math.ceil, round: Math.round, sign: Math.sign,
+};
+
+/** n 次根：n 为偶数时负数无实解；n 为奇数时负数给负根 */
+function nthRoot(x: number, n: number): number {
+  if (n === 0) return NaN;
+  if (x < 0) {
+    if (Math.abs(n % 2) < 1) return NaN;
+    return -Math.pow(-x, 1 / n);
+  }
+  return Math.pow(x, 1 / n);
+}
+
+/** 双参数函数：log(真数, 底)、nroot(次数, 被开方数) */
+const FUNCTIONS2: Record<string, (a: EvalFn, b: EvalFn) => EvalFn> = {
+  log: (x, base) => (s) => Math.log(x(s)) / Math.log(base(s)),
+  nroot: (n, x) => (s) => nthRoot(x(s), n(s)),
 };
 
 const CONSTANTS: Record<string, number> = {
@@ -57,6 +75,7 @@ function tokenize(src: string): Token[] {
       out.push({ t: "id", v: id });
       continue;
     }
+    if (c === "," || c === "，") { out.push({ t: "comma" }); i++; continue; }
     if (c === "(") { out.push({ t: "lp" }); i++; continue; }
     if (c === ")") { out.push({ t: "rp" }); i++; continue; }
     // 竖线：绝对值，|x+1|；成对解析，嵌套请写 abs(abs(x))
@@ -68,7 +87,7 @@ function tokenize(src: string): Token[] {
 }
 
 /** 递归下降语法分析，产出 AST（闭包形式） */
-function parse(tokens: Token[]): EvalFn {
+function parse(tokens: Token[], FUNCTIONS: Record<string, (x: number) => number>): EvalFn {
   let pos = 0;
   // 正在解析 |…| 内部：此时竖线是结束符，不能再当隐式乘法的起点（否则 2|x| 会吃掉右竖线）
   let barDepth = 0;
@@ -157,14 +176,25 @@ function parse(tokens: Token[]): EvalFn {
     }
     if (tk.t === "id") {
       const fn = FUNCTIONS[tk.v];
-      if (fn) {
+      const fn2 = FUNCTIONS2[tk.v];
+      if (fn || fn2) {
         if (peek()?.t !== "lp") {
           // 允许省略括号：tan60°、sin pi、sqrt2 —— 取紧随其后的一个原子作参数
+          if (!fn) throw new Error(`函数 ${tk.v} 需要括号和两个参数`);
           const arg = unary();
           return (s) => fn(arg(s));
         }
         eat();
         const arg = expr();
+        if (peek()?.t === "comma") {
+          if (!fn2) throw new Error(`函数 ${tk.v} 只接受一个参数`);
+          eat();
+          const arg2 = expr();
+          const close2 = eat();
+          if (close2?.t !== "rp") throw new Error(`函数 ${tk.v} 缺少右括号`);
+          return fn2(arg, arg2);
+        }
+        if (!fn) throw new Error(`函数 ${tk.v} 需要两个参数`);
         const close = eat();
         if (close?.t !== "rp") throw new Error(`函数 ${tk.v} 缺少右括号`);
         return (s) => fn(arg(s));
@@ -210,7 +240,21 @@ export function autoCloseParens(source: string): string {
   return open > close ? source + ")".repeat(open - close) : source;
 }
 
-/** 编译表达式为可重复求值的闭包（带调用方缓存更佳） */
-export function compileExpr(source: string): EvalFn {
-  return parse(tokenize(autoCloseParens(normalizeDegrees(source))));
+/** 角度制下的三角函数表：吃角度、吐角度，其余函数不变 */
+function degreeFunctions(): Record<string, (x: number) => number> {
+  const R = Math.PI / 180;
+  return {
+    ...FUNCTIONS,
+    sin: (x) => Math.sin(x * R), cos: (x) => Math.cos(x * R), tan: (x) => Math.tan(x * R),
+    asin: (x) => Math.asin(x) / R, acos: (x) => Math.acos(x) / R, atan: (x) => Math.atan(x) / R,
+  };
+}
+
+/**
+ * 编译表达式为可重复求值的闭包（带调用方缓存更佳）。
+ * @param deg 角度制：sin/cos/tan 的入参当角度，asin/acos/atan 的返回值也是角度。
+ *   每个图形自己记住这个开关，旧图没有记录就按弧度回放。
+ */
+export function compileExpr(source: string, deg = false): EvalFn {
+  return parse(tokenize(autoCloseParens(normalizeDegrees(source))), deg ? degreeFunctions() : FUNCTIONS);
 }

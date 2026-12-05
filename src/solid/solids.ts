@@ -125,7 +125,8 @@ export function createSolid(kind: SolidKind, color: string): SolidShape {
     id: newId("solid"),
     type: "solid",
     kind,
-    params: defaultsFor(kind),
+    // 旋转与不透明度也是「参数」：跟着 params 走，面板上的滑块直接改它们
+    params: { ...defaultsFor(kind), rotY: 0, opacity: 0.42 },
     color,
   };
 }

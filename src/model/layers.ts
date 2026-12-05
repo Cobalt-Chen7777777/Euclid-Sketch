@@ -6,6 +6,11 @@ import type { Shape } from "./types";
 
 export const DEFAULT_LAYER = 0;
 
+/** AI 讲题的专用图层：序号取一个远大于手工图层的值，不会与「新建图层」撞上 */
+export const AI_LAYER = 10000;
+
+export const isAiLayer = (layer: number): boolean => layer === AI_LAYER;
+
 export const layerOf = (s: Shape): number => s.layer ?? DEFAULT_LAYER;
 
 /** 可见（未隐藏）的图形；坐标轴不参与图层隐藏 */
@@ -59,4 +64,4 @@ export const nextLayer = (shapes: Shape[]): number =>
   shapes.length === 0 ? 1 : Math.max(...shapes.map(layerOf)) + 1;
 
 /** 图层显示名 */
-export const layerName = (layer: number): string => `图层 ${layer + 1}`;
+export const layerName = (layer: number): string => (layer === AI_LAYER ? "AI 图层" : `图层 ${layer + 1}`);

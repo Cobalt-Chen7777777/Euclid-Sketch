@@ -71,17 +71,6 @@ export function EraserIcon({ size = 20 }: IconProps) {
 }
 
 
-/** 圆规 */
-export function CompassIcon({ size = 20 }: IconProps) {
-  return (
-    <Glyph size={size}>
-      <circle cx="12" cy="12" r="10" />
-      <path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" />
-    </Glyph>
-  );
-}
-
-
 /** 图形合集 */
 export function ShapesIcon({ size = 20 }: IconProps) {
   return (
@@ -89,19 +78,6 @@ export function ShapesIcon({ size = 20 }: IconProps) {
       <path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z" />
       <rect x="3" y="14" width="7" height="7" rx="1" />
       <circle cx="17.5" cy="17.5" r="3.5" />
-    </Glyph>
-  );
-}
-
-
-/** 平移：手 */
-export function PanIcon({ size = 20 }: IconProps) {
-  return (
-    <Glyph size={size}>
-      <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2" />
-      <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2" />
-      <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8" />
-      <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
     </Glyph>
   );
 }
@@ -438,6 +414,53 @@ export function PolygonToolIcon({ size = 20 }: IconProps) {
   );
 }
 
+/** 曲线上取点：一段弧 + 弧上的点 */
+export function PickPointIcon({ size = 20 }: IconProps) {
+  return (
+    <Glyph size={size}>
+      <path d="M3 18c3-9 15-9 18 0" />
+      <circle cx="12" cy="8.5" r="2.2" />
+    </Glyph>
+  );
+}
+
+/** 星形工具 */
+export function StarToolIcon({ size = 20 }: IconProps) {
+  return (
+    <Glyph size={size}>
+      <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.2-5.4-2.9-5.4 2.9 1-6.2L3.2 9.5l6.1-.9z" />
+    </Glyph>
+  );
+}
+
+/** 菱形工具 */
+export function RhombusToolIcon({ size = 20 }: IconProps) {
+  return (
+    <Glyph size={size}>
+      <path d="M12 2.5 21.5 12 12 21.5 2.5 12z" />
+    </Glyph>
+  );
+}
+
+/** 梯形工具 */
+export function TrapezoidToolIcon({ size = 20 }: IconProps) {
+  return (
+    <Glyph size={size}>
+      <path d="M8 4h8l5 16H3z" />
+    </Glyph>
+  );
+}
+
+/** 箭头工具 */
+export function ArrowToolIcon({ size = 20 }: IconProps) {
+  return (
+    <Glyph size={size}>
+      <path d="M3 15h11" />
+      <path d="m14 9 6 6-6 6" />
+    </Glyph>
+  );
+}
+
 
 
 
@@ -593,31 +616,15 @@ export function BrandIcon({ size = 20 }: IconProps) {
   );
 }
 
-export type ToolIconName =
-  | "select" | "pen" | "eraser" | "compass" | "place" | "angle" | "lasso" | "line"
-  | "point" | "circle" | "image" | "lock" | "ellipse" | "rect" | "polygon" | "arc" | "curve";
-
-/** 按名称取工具栏图标 */
-export function ToolIcon({ name, size = 20 }: { name: ToolIconName; size?: number }) {
-  switch (name) {
-    case "select": return <CursorIcon size={size} />;
-    case "pen": return <PenIcon size={size} />;
-    case "eraser": return <EraserIcon size={size} />;
-    case "compass": return <CompassIcon size={size} />;
-    case "place": return <ShapesIcon size={size} />;
-    case "angle": return <AngleIcon size={size} />;
-    case "lasso": return <LassoIcon size={size} />;
-    case "line": return <LineToolIcon size={size} />;
-    case "point": return <PointToolIcon size={size} />;
-    case "circle": return <CircleToolIcon size={size} />;
-    case "image": return <ImageIcon size={size} />;
-    case "lock": return <LockIcon size={size} />;
-    case "ellipse": return <EllipseToolIcon size={size} />;
-    case "rect": return <RectToolIcon size={size} />;
-    case "polygon": return <PolygonToolIcon size={size} />;
-    case "arc": return <ArcToolIcon size={size} />;
-    case "curve": return <CurveToolIcon size={size} />;
-  }
+/** 文字工具：一个大写 T 与底线 */
+export function TextToolIcon({ size = 20 }: IconProps) {
+  return (
+    <Glyph size={size}>
+      <path d="M5 6h14" />
+      <path d="M12 6v13" />
+      <path d="M9 19h6" />
+    </Glyph>
+  );
 }
 
 /** 撤销：回旋箭头 */

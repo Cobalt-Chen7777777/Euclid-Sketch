@@ -50,8 +50,12 @@ export function svgToDataURL(svg: SVGSVGElement): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
 }
 
-/** SVG dataURL → PNG dataURL（经 canvas 光栅化） */
-export function svgToPng(svgDataUrl: string, scale = 2): Promise<string> {
+/** 导出底色：纸色与画布一致；透明用于贴进深色卡片 */
+export const EXPORT_BG = { paper: "#fffdf8", white: "#ffffff", transparent: null } as const;
+export type ExportBg = keyof typeof EXPORT_BG;
+
+/** SVG dataURL → PNG dataURL（经 canvas 光栅化）；background 为 null 时留透明 */
+export function svgToPng(svgDataUrl: string, scale = 2, background: string | null = EXPORT_BG.paper): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -60,8 +64,10 @@ export function svgToPng(svgDataUrl: string, scale = 2): Promise<string> {
       canvas.height = Math.round(img.height * scale);
       const ctx = canvas.getContext("2d");
       if (!ctx) return reject(new Error("无法获取 canvas 上下文"));
-      ctx.fillStyle = "#fffdf8";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (background) {
+        ctx.fillStyle = background;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       resolve(canvas.toDataURL("image/png"));
     };
@@ -104,6 +110,7 @@ export async function renderExportDataUrl(
   tab: string,
   capture: (() => string) | null,
   svg: SVGSVGElement | null,
+  bg: ExportBg = "paper",
 ): Promise<{ dataUrl: string; name: string }> {
   if (tab === "3d" && capture) return { dataUrl: capture(), name: "solid-model.png" };
   // 按长边目标像素决定倍率：插进卡片后是按原图像素显示的，
@@ -113,7 +120,7 @@ export async function renderExportDataUrl(
     const box = svg.getBoundingClientRect();
     const long = Math.max(box.width, box.height) || 800;
     const scale = Math.min(4, Math.max(2, 2400 / long));
-    return { dataUrl: await svgToPng(svgToDataURL(inlined), scale), name: "math-sketch.png" };
+    return { dataUrl: await svgToPng(svgToDataURL(inlined), scale, EXPORT_BG[bg]), name: "math-sketch.png" };
   }
   throw new Error("没有可导出的画布");
 }

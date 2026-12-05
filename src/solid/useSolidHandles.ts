@@ -24,15 +24,24 @@ interface Args {
   solid: SolidShape;
   onParam: ((key: string, value: number) => void) | undefined;
   enabled: boolean;
+  /** 拖动中：调用方据此暂停相机适配，避免每帧缩放造成视觉抖动 */
+  draggingRef?: { current: boolean };
+  /** 松手：调用方可以在这里做一次最终适配 */
+  onDragEnd?: () => void;
 }
 
 const HANDLE_R = 0.16;
 
-export function useSolidHandles({ sceneRef, solid, onParam, enabled }: Args) {
+export function useSolidHandles({ sceneRef, solid, onParam, enabled, draggingRef, onDragEnd }: Args) {
   const meshesRef = useRef<{ mesh: THREE.Mesh; spec: HandleSpec }[]>([]);
-  const dragRef = useRef<{ spec: HandleSpec; plane: THREE.Plane } | null>(null);
+  const dragRef = useRef<{ spec: HandleSpec; plane: THREE.Plane; origin: { world: { x: number; y: number; z: number }; value: number } } | null>(null);
   // 场景由 SolidView 的 effect 命令式建好，这里轮询到位后再挂手柄
   const [refs, setRefs] = useState<SceneRefs | null>(null);
+  // 拖动结束回调每次渲染都是新函数：放进 ref，别让监听器反复重绑
+  const onDragEndRef = useRef(onDragEnd);
+  useEffect(() => { onDragEndRef.current = onDragEnd; }, [onDragEnd]);
+  /** 正在拖的手柄：SolidView 用它显示「半径 = 2.30」这类实时读数 */
+  const [active, setActive] = useState<{ label: string; value: number } | null>(null);
 
   useEffect(() => {
     let raf = 0;
@@ -72,7 +81,23 @@ export function useSolidHandles({ sceneRef, solid, onParam, enabled }: Args) {
     });
     meshesRef.current = list;
 
+    // 手柄保持「屏幕上恒定大小」：相机拉近拉远时按距离缩放，
+    // 否则模型一大，蓝球就糊满整个画面
+    let raf = 0;
+    const keepScreenSize = () => {
+      raf = requestAnimationFrame(keepScreenSize);
+      if (!camera) return;
+      const h = dom?.clientHeight || 300;
+      for (const { mesh } of list) {
+        const d = camera.position.distanceTo(mesh.position);
+        const worldPerPx = (2 * d * Math.tan((camera.fov * Math.PI) / 360)) / h;
+        mesh.scale.setScalar(Math.max(0.2, (11 * worldPerPx) / HANDLE_R));
+      }
+    };
+    keepScreenSize();
+
     return () => {
+      cancelAnimationFrame(raf);
       for (const { mesh } of list) {
         scene.remove(mesh);
         mesh.geometry.dispose();
@@ -85,7 +110,7 @@ export function useSolidHandles({ sceneRef, solid, onParam, enabled }: Args) {
       }
       meshesRef.current = [];
     };
-  }, [scene, solid, enabled, onParam]);
+  }, [scene, solid, enabled, onParam, camera, dom]);
 
   useEffect(() => {
     if (!camera || !dom || !onParam || !enabled) return;
@@ -114,10 +139,17 @@ export function useSolidHandles({ sceneRef, solid, onParam, enabled }: Args) {
       if (!hit) return;
       camera.getWorldDirection(camDir);
       plane.setFromNormalAndCoplanarPoint(camDir, hit.mesh.position);
-      dragRef.current = { spec: hit.spec, plane };
+      dragRef.current = {
+        spec: hit.spec,
+        plane,
+        origin: { world: hit.mesh.position.clone(), value: hit.spec.value },
+      };
+      setActive({ label: hit.spec.label, value: hit.spec.value });
+      if (draggingRef) draggingRef.current = true;
       if (controls) controls.enabled = false;
       dom.setPointerCapture?.(e.pointerId);
       e.preventDefault();
+      e.stopPropagation();
     };
 
     const onMove = (e: PointerEvent) => {
@@ -126,9 +158,10 @@ export function useSolidHandles({ sceneRef, solid, onParam, enabled }: Args) {
       toNdc(e);
       raycaster.setFromCamera(ndc, camera);
       if (!raycaster.ray.intersectPlane(drag.plane, hitPoint)) return;
-      const v = resolveValue(drag.spec, { x: hitPoint.x, y: hitPoint.y, z: hitPoint.z });
+      const v = resolveValue(drag.spec, { x: hitPoint.x, y: hitPoint.y, z: hitPoint.z }, drag.origin);
       if (Math.abs(v - drag.spec.value) > 0.005) {
         drag.spec.value = v;
+        setActive({ label: drag.spec.label, value: v });
         onParam(drag.spec.key, v);
       }
     };
@@ -136,18 +169,26 @@ export function useSolidHandles({ sceneRef, solid, onParam, enabled }: Args) {
     const onUp = () => {
       if (!dragRef.current) return;
       dragRef.current = null;
+      setActive(null);
+      if (draggingRef) draggingRef.current = false;
       if (controls) controls.enabled = true;
+      onDragEndRef.current?.();
     };
 
-    dom.addEventListener("pointerdown", onDown);
+    // 捕获阶段先接：命中手柄就截住，别让 OrbitControls 先转一下视角
+    dom.addEventListener("pointerdown", onDown, { capture: true });
     dom.addEventListener("pointermove", onMove);
     dom.addEventListener("pointerup", onUp);
     dom.addEventListener("pointercancel", onUp);
     return () => {
-      dom.removeEventListener("pointerdown", onDown);
+      // 注意：这里不能 setActive(null)——拖动时每次改参数都会重建手柄、触发清理，
+      // 一清就把读数清掉了（表现为「拖的时候看不到数字」）
+      dom.removeEventListener("pointerdown", onDown, { capture: true });
       dom.removeEventListener("pointermove", onMove);
       dom.removeEventListener("pointerup", onUp);
       dom.removeEventListener("pointercancel", onUp);
     };
-  }, [camera, dom, controls, onParam, enabled]);
+  }, [camera, dom, controls, onParam, enabled, draggingRef]);
+
+  return { active };
 }

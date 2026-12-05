@@ -15,8 +15,6 @@ import { getCurrentContext, inferTargetFromPage, listCards, type Card } from "./
 export interface CardEventHandlers {
   /** 卡片菜单命令：id 为命令 id（annotate / import-image / set-target） */
   onCommand?: (id: string | undefined, noteid: string) => void;
-  /** 新摘录产生的卡 */
-  onExcerpt?: (noteid: string) => void;
 }
 
 export function useMnContext(
@@ -44,11 +42,8 @@ export function useMnContext(
       const d = data as { id?: string; noteID?: string };
       if (d?.noteID) handlersRef.current.onCommand?.(d.id, d.noteID);
     });
-    mn.on("excerpt", (data: unknown) => {
-      const d = data as { noteid?: string; noteID?: string };
-      const nid = d?.noteid ?? d?.noteID;
-      if (nid) handlersRef.current.onExcerpt?.(nid);
-    });
+    // 不监听 excerpt：MN 投递该事件时会用 mini 模式唤起面板，
+    // 脑图里的改动也会触发，迷你条就会自己弹出来。目标卡由下面的焦点轮询跟随。
   }, []);
 
   /** 手动同步：重读 /context 并对齐目标卡（焦点卡 → 当前页推断 → 无）；返回命中的卡 id */

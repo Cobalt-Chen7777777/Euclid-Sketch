@@ -5,20 +5,23 @@ import { CurveDraft } from "./CurveDraft";
 import { useHandleDrag } from "./useHandleDrag";
 
 import { createAngle } from "../model/angle";
-import { lassoSelect, shapeBBox, translateShape } from "../model/lasso";
+import { lassoSelect, shapeBBox } from "../model/lasso";
+import { moveSelection } from "./moveSelection";
+import { measureLine, measureWithLabel, pickOnCanvas } from "./toolCommit";
 import { isEraseable, isSelectable, sortForRender } from "../model/layers";
 import { buildCurve } from "../model/curve";
 import { snapWorld } from "../model/snap";
 import { getHandles, hitTest, type Handle } from "../model/geometry";
 import { createPrimitiveByDrag } from "../model/create";
-import { smoothPoints } from "../model/ink";
 import { appendInkSamples } from "./inkSample";
+import { commitInk } from "./inkCommit";
+import { registerPointer } from "./pointerBook";
+import { smoothPoints } from "../model/ink";
 import { clampToView } from "./viewport";
-import type { InkShape, Point2, PrimitiveType, Shape } from "../model/types";
+import type { InkShape, Point2, PrimitiveType, Shape, TextShape } from "../model/types";
 import { ImageLockBadges } from "./imageLock";
-import { newId } from "../model/types";
 import { ShapeLayer } from "./ShapeLayer";
-import { notePointerEnd, notePointerStart, isStrayInk, type PenState } from "./palmGuard";
+import { notePointerEnd, notePointerStart, type PenState } from "./palmGuard";
 import {
   fitViewport,
   panRange,
@@ -27,8 +30,11 @@ import {
   zoomViewport,
   type Viewport,
 } from "./viewport";
+import type { DragState } from "./dragState";
+import { cursorFor } from "./toolCursor";
+import { textAt } from "./textPick";
 
-export type Tool = "select" | "compass" | "place" | "pen" | "eraser" | "angle" | "lasso" | "curve";
+export type Tool = "select" | "place" | "pen" | "eraser" | "angle" | "lasso" | "curve" | "text" | "measure" | "pick";
 
 /** 曲线收尾的双击判据：真机上 260ms 偏紧（笔双击常落在 280~320ms），放宽到 320ms / 1 格 */
 const CURVE_DBL_MS = 320;
@@ -51,6 +57,8 @@ export interface CanvasOptions {
   allowTouchDraw: boolean;
   /** 手掌防误触：忽略大接触面积、笔在位时的手指、以及误触产生的极短笔迹 */
   palmReject: boolean;
+  /** 调试：把每次笔画的压感范围记进诊断日志（真机确认设备给不给压感用） */
+  debug?: boolean;
 }
 
 interface Props {
@@ -84,18 +92,12 @@ interface Props {
   options: CanvasOptions;
   /** 新建图形归属的图层 */
   currentLayer: number;
+  /** 文字工具：在画布上点一下，交给上层打开文字编辑器 */
+  onRequestText?: (at: Point2) => void;
+  /** 双击已有文字：交给上层打开编辑器修改 */
+  onEditText?: (shape: TextShape) => void;
   imgVersion?: number | undefined; // 图片补载后 +1，让被 memo 住的画布重绘
 }
-
-type DragState =
-  | { kind: "none" }
-  | { kind: "lasso"; points: Point2[] }
-  | { kind: "draw"; start: Point2; current: Point2; raw: Point2 }
-  | { kind: "ink"; points: Point2[]; startedAt: number; pointerType: string }
-  | { kind: "curve"; points: Point2[]; tangents: (Point2 | undefined)[] }
-  | { kind: "angleArm2"; v: Point2; arm1: Point2; current: Point2 }
-  | { kind: "erase" }
-  | { kind: "moveSel"; last: Point2; ids: string[] };
 
 export const Canvas2D = memo(function Canvas2D(props: Props) {
   const {
@@ -103,6 +105,7 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
     currentLayer,
     svgRef, selectedId, onSelect, onToast, placeType, placeSides, penWidth, options,
     selectionIds, onSelectionChange, onToggleImageLock, frozen = false, imgVersion,
+    onRequestText, onEditText,
   } = props;
 
   const [drag, setDrag] = useState<DragState>({ kind: "none" });
@@ -230,6 +233,8 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
   // 否则「画到一半切走」等于把这条曲线丢掉（真机上表现为画完就消失）
   const dragRef = useRef(drag);
   dragRef.current = drag;
+  /** 当前笔画的每点压感（与 drag.points 对齐） */
+  const inkPressRef = useRef<number[]>([]);
   const inkOptsRef = useRef({ color, penWidth, currentLayer, setShapes });
   inkOptsRef.current = { color, penWidth, currentLayer, setShapes };
   useEffect(() => () => {
@@ -264,22 +269,14 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
     if (ignore) return;
 
     // 捕获挂在 svg 本身：捕获在子节点上时，预览重渲染可能把节点换掉导致捕获丢失
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* 指针已失效或合成事件，忽略 */ }
     const sp = localPoint(e);
-
-    if (e.isPrimary) { pointers.current.clear(); pinch.current = null; }
-    pointers.current.set(e.pointerId, sp);
-
-    if (pointers.current.size === 2) {
-      const vals = [...pointers.current.values()];
-      const a = vals[0];
-      const b = vals[1];
-      if (a && b) {
-        pinch.current = {
-          dist: Math.hypot(a.x - b.x, a.y - b.y),
-          center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
-        };
-      }
+    // 指针登记：笔优先、手掌不抢笔画、双指只认两根手指（规则都在 pointerBook 里）
+    const reg = registerPointer(pointers.current, e, sp, drag);
+    if (reg.decision === "ignore") return;
+    if (reg.resetPinch) pinch.current = null;
+    if (reg.pinch) pinch.current = reg.pinch;
+    if (reg.decision === "pinch") {
       // 正在画曲线时双指缩放：先落形再缩放（此前直接 setDrag none，草稿跟着手势一起没了）
       if (drag.kind === "curve") finishCurveRef.current?.(true);
       else setDrag({ kind: "none" });
@@ -293,6 +290,11 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
     if (e.pointerType === "touch" && options.palmReject && penInHand) return;
 
     const worldRaw = toWorld(sp, v);
+    // 文字工具：点一下就把锚点交给上层，编辑器在画布上方弹出
+    if (tool === "text") {
+      onRequestText?.(worldRaw);
+      return;
+    }
     // 手柄只在选择 / 曲线工具下抢：绘制工具优先画新图形，避免在旧图形上起笔时改到它
     if ((tool === "select" || tool === "curve") && selectedId) {
       const hh = hitHandle(sp);
@@ -325,6 +327,7 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
     }
 
     if (tool === "pen") {
+      inkPressRef.current = [e.pressure > 0 ? e.pressure : 0.5];
       setDrag({ kind: "ink", points: [worldRaw], startedAt: Date.now(), pointerType: e.pointerType });
       return;
     }
@@ -366,10 +369,13 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
       return;
     }
 
-    if (tool === "place") {
-      // 拖动绘制：按下定起点，拖动决定大小，松开成图（点类型仍是单击）
+    // 曲线上取点：点到曲线附近就落一个点，并挂上坐标标签
+    if (tool === "pick") { pickOnCanvas(shapes, worldRaw, v, setShapes, color, onToast, onSelect); return; }
+
+    // 拖动绘制（含测量）：按下定起点，拖动决定大小，松开成图（点类型仍是单击）
+    if (tool === "place" || tool === "measure") {
       const world = snap(worldRaw);
-      if (placeType === "point") {
+      if (tool === "place" && placeType === "point") {
         const shape = createPrimitiveByDrag("point", world, world, color, placeSides);
         if (shape) {
           setShapes((prev) => [...prev, { ...shape, layer: currentLayer }]);
@@ -443,8 +449,7 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
       const dx = world.x - drag.last.x;
       const dy = world.y - drag.last.y;
       if (dx !== 0 || dy !== 0) {
-        const ids = new Set(drag.ids);
-        setShapes((prev) => prev.map((s) => (ids.has(s.id) ? translateShape(s, dx, dy) : s)));
+        setShapes((prev) => moveSelection(prev, drag.ids, dx, dy));
         setDrag({ kind: "moveSel", last: world, ids: drag.ids });
       }
       return;
@@ -469,17 +474,26 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
     // 手写采样要换算每个合成事件的坐标，先把 SVG 的屏幕位置取下来（事件回调返回后 currentTarget 会失效）
     const svgRect = (e.currentTarget as SVGSVGElement | null)?.getBoundingClientRect() ?? null;
 
+    // 手写：点与压感一起收（压感存 ref，不塞进渲染状态，免得每帧多分配一次大数组）
+    const ink = dragRef.current;
+    if (ink.kind === "ink") {
+      const native = e.nativeEvent;
+      const coalesced = typeof native.getCoalescedEvents === "function" ? native.getCoalescedEvents() : [];
+      const pxToWorld = (v.xRange[1] - v.xRange[0]) / Math.max(1, v.width);
+      const next = appendInkSamples(ink.points, inkPressRef.current, coalesced.length > 0 ? coalesced : [native],
+        svgRect, sp, (q) => toWorld(q, v), pxToWorld);
+      if (next.points.length !== ink.points.length) {
+        inkPressRef.current = next.pressures;
+        setDrag({ ...ink, points: next.points });
+      }
+      return;
+    }
+
     setDrag((d) => {
       switch (d.kind) {
         case "draw": {
           const raw = toWorld(sp, v);
           return { ...d, raw, current: snap(raw) };
-        }
-        case "ink": {
-          const native = e.nativeEvent;
-          const coalesced = typeof native.getCoalescedEvents === "function" ? native.getCoalescedEvents() : [];
-          const pts = appendInkSamples(d.points, coalesced.length > 0 ? coalesced : [native], svgRect, sp, (q) => toWorld(q, v));
-          return pts.length === d.points.length ? d : { ...d, points: pts };
         }
         case "erase":
           eraseAt(toWorld(sp, v));
@@ -522,23 +536,18 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
       onSelectionChange(ids);
       onToast?.(ids.length > 0 ? `已框选 ${ids.length} 个图形` : "框选区域内没有图形");
     } else if (drag.kind === "draw") {
-      const shape = createPrimitiveByDrag(placeType, drag.start, drag.current, color, placeSides);
+      const shape = tool === "measure" ? measureLine(drag.start, drag.current, color) : createPrimitiveByDrag(placeType, drag.start, drag.current, color, placeSides);
       if (shape) {
         const styled = options.dashStyle ? ({ ...shape, dashed: true } as Shape) : shape;
-        setShapes((prev) => [...prev, { ...styled, layer: currentLayer }]);
+        setShapes((prev) => measureWithLabel([...prev, { ...styled, layer: currentLayer }], styled));
         onSelect(styled.id);
       }
     } else if (drag.kind === "ink") {
-      // 手指误触产生的极短笔迹（点一下就抬、屏幕位移极小）直接丢弃，不落到画布上
-      const stray = options.palmReject && isStrayInk(drag, v);
-      if (!stray && drag.points.length >= 1) {
-        const ink: InkShape = {
-          id: newId("ink"), type: "ink",
-          points: options.inkSmoothing ? smoothPoints(drag.points) : drag.points,
-          color, width: penWidth,
-        };
-        setShapes((prev) => [...prev, { ...ink, layer: currentLayer }]);
-      }
+      const ink = commitInk(drag, localPoint(e), e.pressure, v, {
+        color, width: penWidth, smoothing: options.inkSmoothing, palmReject: options.palmReject,
+        pressures: inkPressRef.current, debug: options.debug ?? false,
+      }, (sp) => toWorld(sp, v));
+      if (ink) setShapes((prev) => [...prev, { ...ink, layer: currentLayer }]);
     }
     setDrag({ kind: "none" });
   };
@@ -600,18 +609,22 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
         ? ({
             id: "preview",
             type: "ink",
+            // 预览与落笔用同一套平滑：否则抬笔瞬间笔迹会「抖一下」变样
             points: options.inkSmoothing ? smoothPoints(drag.points) : drag.points,
             color,
             width: penWidth,
           } satisfies InkShape)
         : null);
 
-  const cursor =
-    tool === "lasso" ? "crosshair"
-      : tool === "eraser" ? "cell"
-      : tool === "pen" ? "crosshair"
-      : tool === "compass" || tool === "place" || tool === "angle" ? "crosshair"
-      : "default";
+  const onDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (tool !== "select") return;
+    const world = toWorld(localPoint(e), v);
+    const tolW = (14 / v.width) * (v.xRange[1] - v.xRange[0]);
+    const hit = textAt(shapes, world, tolW);
+    if (hit) onEditText?.(hit);
+  };
+
+  const cursor = cursorFor(tool);
 
   return (
     <div className="canvas-stage">
@@ -624,6 +637,7 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onDoubleClick={onDoubleClick}
         onWheel={onWheel}
         style={{ touchAction: "none", cursor }}
         xmlns="http://www.w3.org/2000/svg"

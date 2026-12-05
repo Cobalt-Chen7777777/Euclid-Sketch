@@ -7,7 +7,12 @@ import { useRef } from "react";
 import type { Tool } from "../canvas/Canvas2D";
 import { RAIL_CATALOG } from "../settings/model";
 import type { PrimitiveType } from "../model/types";
-import { SlidersIcon, ToolIcon, type ToolIconName } from "../icons";
+import {
+  AngleIcon, ArcToolIcon, ArrowToolIcon, CircleToolIcon, CurveToolIcon, CursorIcon, EllipseToolIcon,
+  EraserIcon, ImageIcon, LassoIcon, LineToolIcon, LockIcon, PenIcon, PointToolIcon, PolygonToolIcon,
+  PickPointIcon, RectToolIcon, RhombusToolIcon, RulerIcon, ShapesIcon, SlidersIcon, StarToolIcon, TextToolIcon,
+  TrapezoidToolIcon,
+} from "../icons";
 import { toolHasOptions } from "./toolOptions";
 
 /** id → 图标（目录里的每一项都要有图标） */
@@ -15,11 +20,16 @@ const ICONS: Record<string, ToolIconName> = {
   select: "select", pen: "pen", eraser: "eraser", lasso: "lasso", angle: "angle",
   line: "line", point: "point", circle: "circle",
   ellipse: "ellipse", rect: "rect", polygon: "polygon", arc: "arc", curve: "curve",
-  place: "place", image: "image",
+  place: "place", image: "image", text: "text",
+  star: "star", rhombus: "rhombus", trapezoid: "trapezoid", arrow: "arrow",
+  measure: "measure", pick: "pick",
 };
 
 /** 图元类按钮：点击进入 place 模式并切换 placeType */
-const PLACE_TOOLS = new Set(["line", "point", "circle", "ellipse", "rect", "polygon", "arc"]);
+const PLACE_TOOLS = new Set([
+  "line", "point", "circle", "ellipse", "rect", "polygon", "arc",
+  "star", "rhombus", "trapezoid", "arrow",
+]);
 
 interface Props {
   /** 停靠位置：左/右竖排，上/下横排 */
@@ -36,6 +46,40 @@ interface Props {
   onToggleOptions: (rect?: DOMRect) => void;
   /** 点「全部图形」时通知上层：弹出独立的图形选择器（参数是按钮位置） */
   onOpenPicker?: (rect: DOMRect) => void;
+}
+
+type ToolIconName =
+  | "select" | "pen" | "eraser" | "place" | "angle" | "lasso" | "line"
+  | "point" | "circle" | "image" | "lock" | "ellipse" | "rect" | "polygon" | "arc" | "curve" | "text"
+  | "star" | "rhombus" | "trapezoid" | "arrow" | "measure" | "pick";
+
+/** 按名称取工具栏图标 */
+function ToolIcon({ name, size = 20 }: { name: ToolIconName; size?: number }) {
+  switch (name) {
+    case "select": return <CursorIcon size={size} />;
+    case "pen": return <PenIcon size={size} />;
+    case "eraser": return <EraserIcon size={size} />;
+    case "place": return <ShapesIcon size={size} />;
+    case "angle": return <AngleIcon size={size} />;
+    case "lasso": return <LassoIcon size={size} />;
+    case "line": return <LineToolIcon size={size} />;
+    case "point": return <PointToolIcon size={size} />;
+    case "circle": return <CircleToolIcon size={size} />;
+    case "image": return <ImageIcon size={size} />;
+    case "lock": return <LockIcon size={size} />;
+    case "ellipse": return <EllipseToolIcon size={size} />;
+    case "rect": return <RectToolIcon size={size} />;
+    case "polygon": return <PolygonToolIcon size={size} />;
+    case "star": return <StarToolIcon size={size} />;
+    case "rhombus": return <RhombusToolIcon size={size} />;
+    case "trapezoid": return <TrapezoidToolIcon size={size} />;
+    case "arrow": return <ArrowToolIcon size={size} />;
+    case "arc": return <ArcToolIcon size={size} />;
+    case "curve": return <CurveToolIcon size={size} />;
+    case "text": return <TextToolIcon size={size} />;
+    case "measure": return <RulerIcon size={size} />;
+    case "pick": return <PickPointIcon size={size} />;
+  }
 }
 
 export function ToolRail({

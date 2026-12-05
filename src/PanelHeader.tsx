@@ -30,7 +30,7 @@ export const MINI_ACTIONS: { id: string; label: string; Icon: typeof PointToolIc
 /** 不允许取消的迷你条按钮：少了它收起后就打不开面板 */
 export const MINI_REQUIRED_ACTIONS = ["expand"];
 
-export type PanelView = "canvas" | "settings";
+export type PanelView = "canvas" | "ai" | "settings";
 
 interface Props {
   view: PanelView;
@@ -61,12 +61,15 @@ interface Props {
   orientation?: "h" | "v";
   /** 迷你条显示的动作 id 列表（顺序即显示顺序） */
   actions?: string[];
+  /** 是否显示 AI 入口（不带 AI 的构建里隐藏） */
+  aiEnabled?: boolean;
 }
 
 export function PanelHeader({
   view, onViewChange, onCollapse, onExpand, onClose, onQuickShape, onQuickCopy, onQuickInsert,
   onQuickCalc, onQuickHistory, onQuickSettings,
   orientation = "h", actions = ["point", "line", "circle", "angle", "insert", "copy", "expand", "close"],
+  aiEnabled = true,
 }: Props) {
   return (
     <>
@@ -116,6 +119,9 @@ export function PanelHeader({
 
       <nav className="appnav full" aria-label="主视图">
         <button className={view === "canvas" ? "on" : ""} onClick={() => onViewChange("canvas")}>画布</button>
+        {aiEnabled ? (
+          <button className={view === "ai" ? "on" : ""} onClick={() => onViewChange("ai")}>AI</button>
+        ) : null}
         <button className={view === "settings" ? "on" : ""} onClick={() => onViewChange("settings")}>设置</button>
       </nav>
     </>

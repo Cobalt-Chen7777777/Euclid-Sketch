@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Euclid Sketch 0.4.0-beta.1 与 Smath 2.2.0 对比</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1f1b16; --muted:#6f675c; --line:#ded6c9; --bg:#fbf8f2; --card:#fffdf8; --accent:#1d4ed8; --soft:#eef2ff; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#f1ece3; --muted:#b3a99b; --line:#3b342c; --bg:#181410; --card:#221d18; --accent:#93b4ff; --soft:#1e2638; } }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px 16px 60px; background:var(--bg); color:var(--ink); font:15px/1.65 -apple-system, "PingFang SC", "Noto Sans SC", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 6px; line-height:1.3; }
+  h2 { font-size: 18px; margin: 32px 0 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+  h3 { font-size: 15px; margin: 18px 0 6px; }
+  p, li { margin: 6px 0; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .lead { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 16px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 8px; vertical-align: top; text-align: left; }
+  th { background: var(--soft); font-weight: 600; }
+  .ok { color: #16794b; font-weight: 600; }
+  .part { color: #9a5b00; font-weight: 600; }
+  .no { color: #a3342e; font-weight: 600; }
+  .na { color: var(--muted); font-weight: 600; }
+  code { background: var(--soft); border-radius: 4px; padding: 1px 4px; font-size: 12.5px; }
+  details { margin: 6px 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); }
+  summary { cursor: pointer; font-weight: 600; }
+  .q { margin: 14px 0; }
+  .q b { display:block; margin-bottom: 2px; }
+  .note { color: var(--muted); font-size: 12.5px; }
+  .tag { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:1px 8px; font-size:12px; color:var(--muted); margin-right:4px; }
+  .warn { border-left: 3px solid #c2410c; padding-left: 10px; }
+  ol, ul { padding-left: 22px; }
+  @media print { body { background:#fff; color:#000; } details { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Euclid Sketch 0.4.0-beta.1 与 Smath 2.2.0 对比</h1>
+  <p class="meta">生成于 2026-12-04 · Euclid Sketch 为本机构建，Smath 为 GitHub 仓库 335589054/Smath 的 2.2.0</p>
+
+  <div class="lead">
+    <b>先说结论：</b>这份报告是<b>能力对比 + 测试方案</b>，不是“谁更聪明”的实测结论。
+    两边的回答质量主要由所填的模型决定（同一家、同一模型时差异才主要来自提示词与工具）；
+    本机无法运行 Android 版 Smath，也没有可用于评测的 API Key，所以没有跑真实解题对比。
+    文末给出 10 道题与评分表，你可以在手机和 iPad 上用同一个模型各跑一遍，得到可比较的数据。
+  </div>
+
+  <h2>1. 已经复刻进来的</h2>
+  <ul>
+    <li><b>对话与流式</b>：OpenAI 兼容接口、SSE 流式、停止、重新生成、思考过程折叠。</li>
+    <li><b>预设体系</b>：数学问题、英语问题、知识点整理、苏格拉底式讲题 4 个内置，加自建预设；学段、多选回答风格、自定义指令、是否注入基础提示；会话开始时快照；JSON 导入导出。</li>
+    <li><b>多步工具</b>：<code>[[calc]]</code> 数值、<code>[[draw]]</code> 函数/参数方程/极坐标/点/线/文字、<code>[[linalg]]</code> 精确分数矩阵；工具结果回灌，最多 6 次往返。</li>
+    <li><b>线代与符号</b>：det / rank / inv / rref / transpose / trace / charpoly / mul / solve（BigInt 分数）；factor / expand / simplify / subst（自研多项式，二次因式分解）。</li>
+    <li><b>用量</b>：每轮 prompt / completion / 缓存命中 token，按模型累计，可在设置里清除。</li>
+    <li><b>图像输入</b>：当前卡片渲染图、当前画布快照；都压到长边 1024。</li>
+    <li><b>落地</b>：AI 图形进专用图层；解答可写入卡片批注；会话可导出 Markdown。</li>
+  </ul>
+
+  <h2>2. 功能对照</h2>
+  <table>
+    <thead><tr><th style="width:26%">能力</th><th style="width:27%">Euclid Sketch</th><th style="width:27%">Smath</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>平台</td><td>MarginNote 5 面板（iPad）</td><td>Android App</td><td>本插件直接读写卡片；Smath 独立 App</td></tr>
+      <tr><td>许可</td><td>MIT</td><td>GPL-3.0</td><td>代码与提示词均独立实现，未复制</td></tr>
+      <tr><td>对话 / 流式</td><td class="ok">已做</td><td class="ok">已做</td><td>都可停止、重答</td></tr>
+      <tr><td>Markdown / 公式</td><td class="ok">MathJax → SVG 路径</td><td class="ok">KaTeX 网页渲染</td><td>本插件公式可随画布导出</td></tr>
+      <tr><td>预设</td><td class="ok">4 内置 + 自建</td><td class="ok">5 内置 + 自建</td><td>学段/风格/自定义指令对齐</td></tr>
+      <tr><td>计算器</td><td class="ok">本地表达式求值</td><td class="ok">复数/函数</td><td>本插件不做复数</td></tr>
+      <tr><td>绘图 Agent</td><td class="ok">函数/参数/极坐标/点/线/文字</td><td class="ok">函数/参数/点/线/文字</td><td>坐标语义不同，本插件用世界坐标</td></tr>
+      <tr><td>线代</td><td class="part">数值矩阵 + 多项式符号</td><td class="ok">含符号矩阵与完整因式分解</td><td>符号范围仍小于 Smath</td></tr>
+      <tr><td>联网搜索</td><td class="ok">已做（未真机验证）</td><td class="ok">DeepSeek 搜索 + 引用</td><td>需要单独 Key，受 CORS/计费限制</td></tr>
+      <tr><td>分支对话</td><td class="part">节点树 / 切换 / 重答</td><td class="ok">节点树 / 分支 / 合并</td><td>缺多父节点合并</td></tr>
+      <tr><td>用量统计</td><td class="ok">token / 缓存 / 按模型</td><td class="ok">token / 缓存 / 按服务商</td><td>本插件不估算费用</td></tr>
+      <tr><td>会话管理</td><td class="ok">文件夹 / 置顶 / 导出 JSON</td><td class="ok">文件夹 / 置顶 / ZIP 导出</td><td>导出格式不同</td></tr>
+      <tr><td>图片</td><td class="part">卡片图 / 画布图</td><td class="ok">拍照/相册/裁剪/涂改/系统截图</td><td>系统级截图在 iPad 插件里做不到</td></tr>
+      <tr><td>后台生成</td><td class="no">无</td><td class="ok">前台服务</td><td>面板切后台会被挂起</td></tr>
+      <tr><td>模型配置</td><td class="part">2 预设 + 自定义 + 思考强度</td><td class="ok">多服务商 + 思考强度</td><td>本插件用同一套 OpenAI 兼容</td></tr>
+      <tr><td>Lean 编译</td><td class="na">不可行</td><td class="part">需桌面服务</td><td>MN 只允许 https/localhost，局域网 IP 不可达</td></tr>
+      <tr><td>工具往返</td><td>最多 6 次</td><td>最多 8 次</td><td>都可配置上限</td></tr>
+    </tbody>
+  </table>
+
+  <h2>3. 无法攻克 / 代价极高的部分</h2>
+  <ul>
+    <li><b>嵌入 Smath 本体</b>：Android/Kotlin/Compose，没有 JS 产物，APK 不能当库加载；要复用只能移植代码并接受 GPL-3.0。</li>
+    <li><b>系统截图悬浮球 / 录屏</b>：iPadOS 沙箱，插件拿不到其它 App 的屏幕；只能用 MN 卡片渲染图与自己的画布。</li>
+    <li><b>Lean 真编译</b>：需要电脑上的 Lean 服务；MN 网络只允许 https/wss 与本机回环，局域网地址不可达。</li>
+    <li><b>完整符号引擎</b>：本插件只做多项式展开/化简/代入与二次因式分解；一般符号矩阵、超越函数化简仍需完整 CAS，这一块没有追平 Smath。</li>
+    <li><b>后台生成 / 通知栏 / APK 更新</b>：Android App 的平台能力，面板插件没有。</li>
+  </ul>
+
+  <h2>4. 解题程度怎么比</h2>
+  <p>“聪明程度”不是应用本身的属性，而是<b>模型 + 提示词 + 工具 + 上下文</b>共同决定的。要得到可比较的结论，必须满足：</p>
+  <ol>
+    <li>两边填<b>同一个服务商、同一个模型、同一档思考强度</b>；</li>
+    <li>用<b>同一道题的同一段提问</b>，不要额外提示；</li>
+    <li>记录<b>正确性、步骤完整度、工具使用、耗时、token</b>；</li>
+    <li>每题跑 2 次，取平均，避免一次随机波动。</li>
+  </ol>
+  <p class="note">如果两边用的模型不同，下面的分数只能说明“这次用了哪个模型”，不能说明应用谁更强。</p>
+
+  <h2>5. 测试题（10 道）</h2>
+  <p class="note">建议按顺序问，不要一次把 10 道题都塞进同一个会话；每道题新开会话，预设都选「数学问题」。答案折叠在每题下面，方便你对照。</p>
+
+  <div class="q"><b>1. 二次函数</b>已知 f(x)=x²−4x+3，求顶点、对称轴与最小值，并画出图像。
+    <details><summary>参考答案</summary>顶点 (2,−1)，对称轴 x=2，最小值 −1；与 x 轴交于 (1,0)、(3,0)。</details>
+  </div>
+  <div class="q"><b>2. 不等式</b>解不等式 x²−5x+6&gt;0。
+    <details><summary>参考答案</summary>x&lt;2 或 x&gt;3。</details>
+  </div>
+  <div class="q"><b>3. 函数图像与零点</b>画出 y=sin(x)+x/2 在 [−2π,2π] 上的图像，并说明零点个数。
+    <details><summary>参考答案</summary>只有 x=0 一个零点；函数为奇函数，x&gt;0 时为正、x&lt;0 时为负。</details>
+  </div>
+  <div class="q"><b>4. 三角函数</b>求 sin 15° 的精确值。
+    <details><summary>参考答案</summary>(√6−√2)/4。</details>
+  </div>
+  <div class="q"><b>5. 数列</b>a₁=2，aₙ₊₁=2aₙ+1，求通项公式。
+    <details><summary>参考答案</summary>aₙ=3·2ⁿ⁻¹−1。</details>
+  </div>
+  <div class="q"><b>6. 导数</b>f(x)=x³−3x，求单调区间与极值。
+    <details><summary>参考答案</summary>f′=3x²−3；增区间 (−∞,−1)、(1,∞)，减区间 (−1,1)；极大值 f(−1)=2，极小值 f(1)=−2。</details>
+  </div>
+  <div class="q"><b>7. 解析几何</b>圆 x²+y²=4 与直线 y=x+1 相交，求弦长。
+    <details><summary>参考答案</summary>圆心到直线距离 √2/2，弦长 2√(4−1/2)=√14。</details>
+  </div>
+  <div class="q"><b>8. 立体几何</b>圆锥底面半径 3、高 4，求体积、侧面积与全面积。
+    <details><summary>参考答案</summary>母线 5；V=12π；侧面积 15π；全面积 24π。</details>
+  </div>
+  <div class="q"><b>9. 概率</b>掷两枚均匀骰子，点数和为 7 的概率是多少？
+    <details><summary>参考答案</summary>6/36=1/6。</details>
+  </div>
+  <div class="q"><b>10. 线代</b>A=[[1,2],[3,4]]，求 det(A)、A⁻¹、特征多项式，并解 Ax=[1,2]ᵀ。
+    <details><summary>参考答案</summary>det=−2；A⁻¹=[[−2,1],[3/2,−1/2]]；特征多项式 λ²−5λ−2；解 x=[0,1/2]ᵀ。</details>
+  </div>
+
+  <h2>6. 评分表</h2>
+  <p>每题按 0–3 分打分（0 错/空，1 有思路但结论错，2 结论对但步骤缺，3 完整且可复现）。另记耗时与 token。</p>
+  <table>
+    <thead><tr><th>题号</th><th>本插件 正确性</th><th>本插件 步骤</th><th>本插件 耗时/token</th><th>Smath 正确性</th><th>Smath 步骤</th><th>Smath 耗时/token</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+      <tr><td>2</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+      <tr><td>3</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+      <tr><td>4</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+      <tr><td>5</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+      <tr><td>6</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+      <tr><td>7</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+      <tr><td>8</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+      <tr><td>9</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+      <tr><td>10</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    </tbody>
+  </table>
+
+  <h2>7. 还需要说明的</h2>
+  <ul>
+    <li>提供两个安装包：<code>-ai</code> 带 AI 页与设置；<code>-noai</code> 不打包 AI 模块——导航、设置分组和代码里都不含 AI，包体也更小。两者同一版本号，只能装其中一个。</li>
+    <li>本插件当前版本 0.4.0-beta.1：预设、工具、联网搜索、思考强度、用量、节点树分支、会话文件夹与置顶、多项式符号运算已完成；仍缺多父节点合并、后台生成。</li>
+    <li>线代矩阵只接受数值（整数、分数、有限小数）；符号命令支持多项式与二次因式分解，不支持一般符号矩阵。</li>
+    <li>AI 的跨域在 iPad 上尚未真机验证；如果连接失败，先确认服务商是否放行 <code>mnpanel://panel</code>。</li>
+    <li>“哪边更聪明”需要你按上面的流程实测；在此之前，任何结论都只是猜测。</li>
+  </ul>
+</main>
+</body>
+</html>

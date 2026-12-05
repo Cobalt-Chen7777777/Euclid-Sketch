@@ -150,7 +150,10 @@ export function polyHandles(shape: PolyShape): Handle[] {
       return { ...target, points: next };
     },
   }));
-  return [...vertexHandles, ...rotHandle];
+  const edgeHandles: Handle[] = shape.points
+    .map((_, i) => polyEdgeHandle(shape, i))
+    .filter((h): h is Handle => h !== null);
+  return [...vertexHandles, ...edgeHandles, ...rotHandle];
 }
 
 /** 命中：任意一条边（箭头也算闭合）靠近即命中 */
@@ -273,4 +276,39 @@ export function polySideCountPatch(s: PolyShape, count: number): PolyShape | nul
     points.splice(best + 1, 0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   }
   return { ...s, points };
+}
+
+/**
+ * 边中点的手柄：按住沿边的方向拖，就能直接改这条边的长度。
+ * 正多边形（没有逐边数据）在拖的瞬间转成自由多边形，轮廓不变、之后每条边各自可调。
+ */
+export function polyEdgeHandle(shape: PolyShape | PolygonShape, i: number): Handle | null {
+  const base: PolyShape = shape.type === "poly"
+    ? shape
+    : polygonToIrregular(shape as PolygonShape & { id: string });
+  const n = base.points.length;
+  const a = base.points[i];
+  const b = base.points[(i + 1) % n];
+  if (!a || !b) return null;
+  const mid: Point2 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  return {
+    id: `e${i}`,
+    at: mid,
+    apply: (s0, w) => {
+      const target = s0 as PolyShape | PolygonShape;
+      const poly: PolyShape = target.type === "poly"
+        ? target
+        : polygonToIrregular(target as PolygonShape & { id: string });
+      const p0 = poly.points[i];
+      const p1 = poly.points[(i + 1) % n];
+      if (!p0 || !p1) return poly;
+      const dx = p1.x - p0.x;
+      const dy = p1.y - p0.y;
+      const cur = Math.hypot(dx, dy);
+      if (cur < 1e-6) return poly;
+      // 把光标投影到边的方向上：拖出去变长、拖回来变短，方向不变
+      const t = ((w.x - p0.x) * dx + (w.y - p0.y) * dy) / cur;
+      return polySideLenPatch(poly, i, Math.max(0.1, t)) ?? poly;
+    },
+  };
 }

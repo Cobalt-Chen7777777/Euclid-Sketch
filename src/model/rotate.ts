@@ -20,14 +20,19 @@ export function shapeCenter(s: Shape): Point2 | null {
   return null;
 }
 
-/** 把图形整体转 delta（弧度，屏幕顺时针）：矩形/椭圆改 rot，线/射线转端点，圆弧转起止角 */
+/**
+ * 把图形整体转 delta（弧度，**屏幕顺时针**为正）：
+ * 矩形/椭圆改 rot，线/射线转端点，圆弧转起止角。
+ * 注意：世界坐标 y 向上，屏幕顺时针等于世界逆时针，所以线/射线/圆弧里要取负号——
+ * 之前这里按世界逆时针加，导致拖旋转钮时线段和圆弧朝反方向转。
+ */
 export function rotateShapeBy(s: Shape, delta: number): Shape {
   if (s.type === "rect" || s.type === "ellipse") return { ...s, rot: (s.rot ?? 0) + delta };
   if (s.type === "line" || s.type === "ray") {
     const cx = (s.x1 + s.x2) / 2;
     const cy = (s.y1 + s.y2) / 2;
-    const cos = Math.cos(delta);
-    const sin = Math.sin(delta);
+    const cos = Math.cos(-delta);
+    const sin = Math.sin(-delta);
     const rot = (x: number, y: number) => ({
       x: cx + (x - cx) * cos - (y - cy) * sin,
       y: cy + (x - cx) * sin + (y - cy) * cos,
@@ -36,16 +41,22 @@ export function rotateShapeBy(s: Shape, delta: number): Shape {
     const b = rot(s.x2, s.y2);
     return { ...s, x1: a.x, y1: a.y, x2: b.x, y2: b.y };
   }
-  if (s.type === "arc") return { ...s, startAngle: s.startAngle + delta, endAngle: s.endAngle + delta };
+  if (s.type === "arc") {
+    return { ...s, startAngle: s.startAngle - delta, endAngle: s.endAngle - delta };
+  }
   return s;
 }
 
-/** 当前朝向（度，0–360）：矩形/椭圆看 rot，线段看指向，圆弧看起始角 */
+/**
+ * 当前朝向（度，0–360，**屏幕顺时针**为正）：
+ * 矩形/椭圆看 rot；线段看指向、圆弧看起始角——这两个存的是数学角（逆时针），
+ * 统一取负换成屏幕顺时针，旋转钮和角度旋钮才是同一套数。
+ */
 export function orientDeg(s: Shape): number {
   let rad = 0;
   if (s.type === "rect" || s.type === "ellipse") rad = s.rot ?? 0;
-  else if (s.type === "line" || s.type === "ray") rad = Math.atan2(s.y2 - s.y1, s.x2 - s.x1);
-  else if (s.type === "arc") rad = s.startAngle;
+  else if (s.type === "line" || s.type === "ray") rad = -Math.atan2(s.y2 - s.y1, s.x2 - s.x1);
+  else if (s.type === "arc") rad = -s.startAngle;
   const deg = (rad * 180) / Math.PI;
   return ((Math.round(deg) % 360) + 360) % 360;
 }

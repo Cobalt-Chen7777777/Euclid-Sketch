@@ -8,7 +8,9 @@
  *   3. 套索路径本身穿过包围盒（起笔/拐点直接压在图形上）。
  * 点类图形（bbox 极小）只需条件 1 或 3。
  */
+import { regionShapeBBox } from "./region";
 import { newId, type Point2, type Shape } from "./types";
+import { textBox } from "./textMetrics";
 
 export interface BBox { x1: number; y1: number; x2: number; y2: number }
 
@@ -22,6 +24,11 @@ export function shapeBBox(shape: Shape): BBox {
     case "rect": push(shape.x1, shape.y1); push(shape.x2, shape.y2); break;
     case "line": case "ray": push(shape.x1, shape.y1); push(shape.x2, shape.y2); break;
     case "point": push(shape.x, shape.y); break;
+    case "region": {
+      const b = regionShapeBBox(shape);
+      if (b) { push(b.x1, b.y1); push(b.x2, b.y2); }
+      break;
+    }
     case "image": {
       // 旋转后包围盒取四个角的外接框，否则选中框和命中都对不上
       const rot = shape.rot ?? 0;
@@ -69,6 +76,12 @@ export function shapeBBox(shape: Shape): BBox {
       break;
     }
     case "solid": push(-3, -3); push(3, 4); break;
+    case "text": {
+      const b = textBox(shape);
+      push(b.x1, b.y1);
+      push(b.x2, b.y2);
+      break;
+    }
     default: push(0, 0); break;
   }
   const xs = pts.map((q) => q.x); const ys = pts.map((q) => q.y);
@@ -133,14 +146,21 @@ export function lassoSelect(shapes: Shape[], poly: Point2[]): string[] {
   return shapes
     .filter((s) => {
       if (s.type === "coord") return false;
+      // 锚定在图形上的字母/数值标签不参与框选：它们跟着锚点走，
+      // 框选时把标签也算进来会让「选中几个图形」变成两倍
+      if (s.type === "text" && s.anchor) return false;
       const box = shapeBBox(s);
       return bOverlap(box, lassoBox) && bboxCaughtByLasso(box, poly, lassoBox);
     })
     .map((s) => s.id);
 }
 
-/** 平移一个图形，不换 id（框选整组拖动用） */
-export function translateShape(shape: Shape, dx: number, dy: number): Shape {
+/**
+ * 平移一个图形，不换 id（框选整组拖动用）。
+ * @param followOffset 锚定标签被单独拖动时为 true：把位移记到偏移量里。
+ *   锚点图形也在同一批移动里时要传 false，否则标签会被移动两次。
+ */
+export function translateShape(shape: Shape, dx: number, dy: number, followOffset = true): Shape {
   const c = { ...shape } as Record<string, unknown>;
   // 显式区分 x/y 字段：早期用 k.endsWith("x") 判断，x1/x2 落到 else 分支加 dy，
   // 线段就只能在竖直方向移动（水平拖不动）
@@ -152,6 +172,9 @@ export function translateShape(shape: Shape, dx: number, dy: number): Shape {
   if (Array.isArray(c.points)) {
     c.points = (c.points as Point2[]).map((q) => ({ x: q.x + dx, y: q.y + dy }));
   }
+  // 锚定的标签被拖动时改的是偏移量：位置由 syncLabels 按锚点重算，不改偏移就会被拉回原处
+  const anchor = c.anchor as { dx: number; dy: number } | undefined;
+  if (anchor && followOffset) c.anchor = { ...(c.anchor as object), dx: anchor.dx + dx, dy: anchor.dy + dy };
   return c as unknown as Shape;
 }
 

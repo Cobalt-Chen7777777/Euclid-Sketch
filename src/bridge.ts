@@ -141,13 +141,17 @@ interface CommentsList {
  * 写入或更新草图批注：同一张卡上已存在草图批注时改写它（保留一条），
  * 否则新增。更新用 expectedPrefix 防并发覆盖（内容已变则退回新增）。
  */
-export async function upsertComment(noteid: string, text: string): Promise<{ ok: boolean; error?: string }> {
+export async function upsertComment(
+  noteid: string,
+  text: string,
+  mark = REPORT_MARK,
+): Promise<{ ok: boolean; error?: string }> {
   try {
     const list = await mn.api<CommentsList>(`/notes/${noteid}/comments`);
     if (!list.error) {
       let target: { index: number; text: string } | null = null;
       for (const c of list.comments ?? []) {
-        if (typeof c.index === "number" && typeof c.text === "string" && c.text.startsWith(REPORT_MARK)) {
+        if (typeof c.index === "number" && typeof c.text === "string" && c.text.startsWith(mark)) {
           target = { index: c.index, text: c.text };
         }
       }

@@ -2,16 +2,13 @@
   "addonid": "com.mathsketch.addon",
   "author": "MathSketch",
   "title": "Euclid Sketch",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "marginnote_version_min": "4.5.0",
   "immersiveOnly": true,
   "panel": "index.html",
   "icon": "icon.png",
   "panelWidth": 420,
   "panelMaxHeight": 900,
-  "events": [
-    "excerpt"
-  ],
   "cardCommands": [
     {
       "id": "annotate",

@@ -6,9 +6,11 @@ import { angleHandles, angleHitTest } from "./angle";
 import { orientDeg, rotHandleAt } from "./rotate";
 import { sampleCurve } from "./curve";
 import { sampleImplicit } from "./implicit";
-import type { ImageShape, ImplicitShape } from "./types";
+import { hitRegion } from "./region";
+import type { ImageShape, ImplicitShape, RegionShape } from "./types";
 import { imageHandles, imageHitTest } from "./image";
-import { polyHandles, polyHitTest } from "./poly";
+import { textBox } from "./textMetrics";
+import { polyEdgeHandle, polyHandles, polyHitTest } from "./poly";
 import type {
   Point2,
   Shape,
@@ -152,6 +154,9 @@ export function getHandles(shape: Shape): Handle[] {
             return { ...t, r: Math.max(0.1, dist({ x: t.cx, y: t.cy }, w)) };
           },
         },
+        // 每条边的中点：直接拖就能改这条边的长度（正多边形会先转成自由多边形）
+        ...Array.from({ length: Math.max(3, Math.round(p.sides)) }, (_, i) => polyEdgeHandle(p, i))
+          .filter((h): h is Handle => h !== null),
         {
           // 整体旋转：挂在一个固定偏移上，跟着图形一起转（拖起来光标指哪它指哪）
           id: "rot",
@@ -287,9 +292,15 @@ export function hitTest(shape: Shape, world: Point2, tol: number): boolean {
       if (pts.length === 1) return dist(world, pts[0]!) <= tol;
       return pts.some((p, i) => i > 0 && distToSegment(world, pts[i - 1]!, p) <= tol);
     }
+    case "region":
+      return hitRegion(shape as RegionShape, world);
     case "implicit": {
       const segs = sampleImplicit(shape as ImplicitShape);
       return segs.some(([a, b]) => distToSegment(world, a, b) <= tol);
+    }
+    case "text": {
+      const b = textBox(shape);
+      return world.x >= b.x1 - tol && world.x <= b.x2 + tol && world.y >= b.y1 - tol && world.y <= b.y2 + tol;
     }
     default:
       return false;

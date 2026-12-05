@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { installLogHooks } from "./debug/log";
 import "./app.css";
+import "./ai/ai.css";
 
 const root = document.getElementById("root");
 if (!root) {

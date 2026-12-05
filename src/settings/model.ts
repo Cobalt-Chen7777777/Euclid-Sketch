@@ -4,11 +4,14 @@
  * 设置项都是「会真实影响画布行为」的开关，不做样子货：
  * 每一项都能在 Canvas2D / ShapeLayer / 尺寸 Hook 里找到对应消费点。
  */
+import type { ExportBg } from "../export/image";
+
 /** 外观：跟随 MN/系统，或强制浅色/深色 */
 export type ThemeMode = "auto" | "light" | "dark";
 
 /** 画布背景：坐标系（带网格刻度）或空白草稿纸 */
 export type CanvasBg = "coord" | "blank";
+
 
 export interface SketchSettings {
   /** 外观：默认跟随 MN 的白天/夜间 */
@@ -65,6 +68,20 @@ export interface SketchSettings {
   autoFitHeight: boolean;
   /** 窗口：唤起面板时默认以迷你条打开，点「展开」才进入完整画布 */
   openAsMini: boolean;
+  /** 导出：PNG 底色 */
+  exportBg: ExportBg;
+  /** 标注：新图形自动标顶点字母（A / B / C …，不重排已有字母） */
+  autoVertexLabels: boolean;
+  /** 新画的曲线按角度制解释三角函数（每个图形自己记住，旧图仍按弧度） */
+  angleUnit: "rad" | "deg";
+  /** 3D 参数面板贴哪一侧（模型在另一侧） */
+  solidPanelSide: "left" | "right";
+  /** 3D 参数面板是否展开 */
+  solidPanelOpen: boolean;
+  /** 3D 场景显示：网格 / 坐标轴 / 棱线 */
+  solidGrid: boolean;
+  solidAxes: boolean;
+  solidEdges: boolean;
 }
 
 export const DEFAULT_SETTINGS: SketchSettings = {
@@ -83,10 +100,10 @@ export const DEFAULT_SETTINGS: SketchSettings = {
   imageInsertScale: 1,
   askCardCrop: true,
   dashStyle: false,
-  railTools: ["select", "pen", "curve", "eraser", "lasso", "angle", "line", "point", "circle", "place", "image"],
+  railTools: ["select", "pen", "curve", "eraser", "lasso", "angle", "line", "measure", "pick", "point", "circle", "text", "place", "image"],
   railPresets: [
-    { name: "常用", tools: ["select", "pen", "curve", "eraser", "lasso", "angle", "line", "point", "circle", "place", "image"] },
-    { name: "精简", tools: ["select", "pen", "eraser", "line", "point", "circle", "place"] },
+    { name: "常用", tools: ["select", "pen", "curve", "eraser", "lasso", "angle", "line", "measure", "point", "circle", "text", "place", "image"] },
+    { name: "精简", tools: ["select", "pen", "eraser", "line", "point", "circle", "text", "place"] },
   ],
   strokeWidth: 2,
   penWidth: 3,
@@ -98,6 +115,14 @@ export const DEFAULT_SETTINGS: SketchSettings = {
   rememberWindowSize: true,
   autoFitHeight: false,
   openAsMini: false,
+  exportBg: "paper",
+  autoVertexLabels: true,
+  angleUnit: "rad",
+  solidPanelSide: "right",
+  solidPanelOpen: true,
+  solidGrid: true,
+  solidAxes: true,
+  solidEdges: true,
 };
 
 const STORAGE_KEY = "math-sketch-addon.settings.v1";
@@ -121,13 +146,17 @@ export const RAIL_CATALOG: { id: string; label: string }[] = [
   { id: "lasso", label: "套索" }, { id: "angle", label: "画角度" }, { id: "line", label: "线段" },
   { id: "point", label: "点" }, { id: "circle", label: "圆" }, { id: "ellipse", label: "椭圆" },
   { id: "rect", label: "矩形" }, { id: "polygon", label: "多边形" }, { id: "arc", label: "圆弧" },
-  { id: "curve", label: "曲线" }, { id: "place", label: "全部图形" }, { id: "image", label: "插入图片" },
+  { id: "star", label: "星形" }, { id: "rhombus", label: "菱形" }, { id: "trapezoid", label: "梯形" },
+  { id: "arrow", label: "箭头" }, { id: "measure", label: "测量" }, { id: "pick", label: "曲线上取点" },
+  { id: "curve", label: "曲线" },
+  { id: "place", label: "全部图形" },
+  { id: "image", label: "插入图片" }, { id: "text", label: "文字" },
 ];
 
 const RAIL_TOOL_IDS = new Set([
   "select", "pen", "eraser", "lasso", "angle", "line", "point", "circle",
   "ellipse", "arc", "rect", "polygon", "star", "rhombus", "trapezoid", "arrow",
-  "place", "image",
+  "place", "image", "text", "measure", "pick",
 ]);
 
 function readRailPresets(raw: unknown, fallback: { name: string; tools: string[] }[]): { name: string; tools: string[] }[] {
@@ -145,6 +174,8 @@ function readRailPresets(raw: unknown, fallback: { name: string; tools: string[]
 function readRailTools(raw: unknown, fallback: string[]): string[] {
   if (!Array.isArray(raw)) return fallback;
   const picked = raw.filter((x): x is string => typeof x === "string" && RAIL_TOOL_IDS.has(x));
+  // 文字工具是新入口：旧设置里没有就补一个，升级后不至于找不到
+  if (picked.length > 0 && !picked.includes("text")) picked.push("text");
   return picked.length > 0 ? picked : fallback;
 }
 
@@ -167,6 +198,10 @@ function readMiniActions(raw: unknown, fallback: string[]): string[] {
 
 function readCanvasBg(raw: unknown, fallback: CanvasBg): CanvasBg {
   return raw === "blank" || raw === "coord" ? raw : fallback;
+}
+
+function readExportBg(raw: unknown, fallback: ExportBg): ExportBg {
+  return raw === "paper" || raw === "white" || raw === "transparent" ? raw : fallback;
 }
 
 function readColor(raw: unknown, fallback: string): string {
@@ -206,6 +241,14 @@ export function normalizeSettings(raw: unknown): SketchSettings {
     rememberWindowSize: readBoolean(source.rememberWindowSize, DEFAULT_SETTINGS.rememberWindowSize),
     autoFitHeight: readBoolean(source.autoFitHeight, DEFAULT_SETTINGS.autoFitHeight),
     openAsMini: readBoolean(source.openAsMini, DEFAULT_SETTINGS.openAsMini),
+    exportBg: readExportBg(source.exportBg, DEFAULT_SETTINGS.exportBg),
+    autoVertexLabels: readBoolean(source.autoVertexLabels, DEFAULT_SETTINGS.autoVertexLabels),
+    angleUnit: source.angleUnit === "deg" ? "deg" : "rad",
+    solidPanelSide: source.solidPanelSide === "left" ? "left" : "right",
+    solidPanelOpen: readBoolean(source.solidPanelOpen, DEFAULT_SETTINGS.solidPanelOpen),
+    solidGrid: readBoolean(source.solidGrid, DEFAULT_SETTINGS.solidGrid),
+    solidAxes: readBoolean(source.solidAxes, DEFAULT_SETTINGS.solidAxes),
+    solidEdges: readBoolean(source.solidEdges, DEFAULT_SETTINGS.solidEdges),
   };
 }
 
