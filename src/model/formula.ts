@@ -26,7 +26,13 @@ export type ParseResult =
 
 /** 将常见数学写法规范化为可解析形式 */
 export function normalize(input: string): string {
-  return input
+  // 「sin x」「sin pi」这种省略括号的写法先补成 sin(x)：直接去掉空格会粘成 sinx，
+  // 求值时就被当成未知变量，画出来是一条空曲线
+  const withParens = input.replace(
+    /(?<![A-Za-z])(sin|cos|tan|asin|acos|atan|ln|log|exp|sqrt|abs|nroot)\s+([0-9a-zA-Zπ°]+)/g,
+    "$1($2)",
+  );
+  return withParens
     .replace(/[×·]/g, "*")
     .replace(/[÷]/g, "/")
     .replace(/[−–—]/g, "-")
@@ -244,13 +250,40 @@ function tryImplicit(raw: string, color: string): ImplicitShape | null {
 }
 
 /** 解析函数 y=f(x) */
+/** 解析失败的具体原因：给用户一句能看懂的提示，而不是「无法识别」 */
+let parseHint = "";
+
+/**
+ * 编译能通过不等于求值能通过：`sinx` 会被当成变量，直到求值才抛「未知变量」。
+ * 这里按几个采样点试算，全都抛错才判定无效（`sqrt` 在负半轴返回 NaN、`1/x` 在 0 处是 Infinity，都不算错）。
+ */
+function evaluable(fn: EvalFn, scope: Record<string, number>): boolean {
+  const samples = [0.37, 1.13, -0.61, 2.71];
+  for (const v of samples) {
+    const s: Record<string, number> = { pi: Math.PI, e: Math.E };
+    for (const k of Object.keys(scope)) s[k] = v;
+    try {
+      fn(s);
+      return true;
+    } catch {
+      /* 换下一个采样点 */
+    }
+  }
+  return false;
+}
+
 function tryFunction(raw: string, color: string): FunctionShape | null {
   const s = normalize(raw).replace(/^y=/i, "");
   if (!s) return null;
   // 去掉外层方括号已被 normalize 处理
+  let fn: EvalFn;
   try {
-    safeCompile(s);
+    fn = safeCompile(s);
   } catch {
+    return null;
+  }
+  if (!evaluable(fn, { x: 0 })) {
+    parseHint = `函数写法没认出来：${raw.trim()}。函数要写成 sin(x) 这样，括号别省（比如 sinx 会被当成一个变量）`;
     return null;
   }
   return {
@@ -273,6 +306,7 @@ export function parseFormula(
 ): ParseResult {
   const raw = input.trim();
   if (!raw) return { kind: "error", message: "请输入公式" };
+  parseHint = "";
 
   const parsed = parseCurve(raw, color);
   // 角度制：图形自己记住这个开关，之后回放/导出都按它算
@@ -305,7 +339,7 @@ function parseCurve(raw: string, color: string): ParseResult {
   const fn = tryFunction(raw, color);
   if (fn) return { kind: "function", shape: fn };
 
-  return { kind: "error", message: "无法识别的公式，请检查语法" };
+  return { kind: "error", message: parseHint || "无法识别的公式，请检查语法" };
 }
 /** 圆上的采样点（用于统一导出与吸附） */
 export function sampleCircle(shape: CircleShape, samples = 120): Point2[] {

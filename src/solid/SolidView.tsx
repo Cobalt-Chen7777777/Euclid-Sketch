@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import type { SolidShape } from "../model/types";
+import { blockHostTouch } from "../touchGuard";
 import { useSolidHandles } from "./useSolidHandles";
 import { modelVertices } from "./vertexLabels";
 import { sectionPoints, type SectionPlane } from "./section";
@@ -152,6 +153,10 @@ export function SolidView({
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
+
+    // 拦住宿主的原生触摸手势：否则在 3D 画布上拖动（旋转视角 / 拖尺寸手柄）会被当成「拖动面板窗口」，
+    // 主面板就跟着手指乱跑。React 的 preventDefault 拦不住 WKWebView 里的宿主手势，必须挂原生监听。
+    const releaseTouch = blockHostTouch(mount);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(dark ? "#1f1d1a" : "#f7f5f0");
@@ -328,6 +333,7 @@ export function SolidView({
       renderer.dispose();
       if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
       if (labelLayer.parentNode === mount) mount.removeChild(labelLayer);
+      releaseTouch();
       if (vertexLayer.parentNode === mount) mount.removeChild(vertexLayer);
       vertexLayerRef.current = null;
       vertexPosRef.current = [];

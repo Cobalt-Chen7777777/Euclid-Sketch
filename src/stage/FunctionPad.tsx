@@ -17,6 +17,7 @@ import { compileExpr } from "../model/expr";
 import { isFormulaShape } from "../model/formula";
 import type { Shape } from "../model/types";
 import { CloseIcon, DeleteIcon } from "../icons";
+import { PALETTE } from "../model/types";
 
 /** 函数键：显示 → 插入文本 */
 const FN_KEYS: [string, string][] = [
@@ -53,8 +54,10 @@ function curveLabel(s: Shape): string {
 }
 
 interface Props {
-  /** 点「绘制」时调用，返回是否成功（成功才清空草稿） */
-  onAdd: (expr: string) => { ok: boolean };
+  /** 点「绘制」时调用，返回是否成功（成功才清空草稿）；可带区间与颜色 */
+  onAdd: (expr: string, opts?: { domain?: [number, number] | undefined; color?: string | undefined }) => { ok: boolean };
+  /** 当前画笔颜色：颜色选择器默认选它 */
+  color?: string;
   /** 焦点进入/离开输入框（用于暂停自动高度，避免键盘导致反复 mn.fit） */
   onTypingChange?: (typing: boolean) => void;
   onClose: () => void;
@@ -69,7 +72,7 @@ interface Props {
 let lastShift: { x: number; y: number } | null = null;
 
 export function FunctionPad(props: Props) {
-  const { onAdd, onTypingChange, onClose, message, shapes, onDeleteShape, onClearCurves } = props;
+  const { onAdd, onTypingChange, onClose, message, shapes, onDeleteShape, onClearCurves, color = "#2563eb" } = props;
   // 草稿放在面板内部：每敲一个字只重渲染这个面板，
   // 不再牵动画布整棵树（之前逐字上抛状态，输入法下会明显卡顿）。
   const [expr, setExprState] = useState("");
@@ -200,6 +203,18 @@ export function FunctionPad(props: Props) {
     requestAnimationFrame(() => fitField());
   };
 
+  // 取值区间与颜色：画之前就能定，空着表示按当前视口铺满 / 用画笔颜色
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [pick, setPick] = useState<string | null>(null);
+  const domainOf = (): [number, number] | undefined => {
+    const a = Number(from.trim());
+    const b = Number(to.trim());
+    if (from.trim() === "" || to.trim() === "" || !Number.isFinite(a) || !Number.isFinite(b)) return undefined;
+    if (Math.abs(a - b) < 1e-6) return undefined;
+    return [Math.min(a, b), Math.max(a, b)];
+  };
+
   // 代入求值：x 取一个值，用同一套求值器算结果
   const [xValue, setXValue] = useState("1");
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -217,7 +232,7 @@ export function FunctionPad(props: Props) {
 
   /** 提交给画布：成功则清空草稿，失败保留以便修改 */
   const draw = () => {
-    const res = onAdd(expr);
+    const res = onAdd(expr, { domain: domainOf(), color: pick ?? undefined });
     if (res.ok) {
       setExpr("");
       setResult(null);
@@ -392,6 +407,36 @@ export function FunctionPad(props: Props) {
           enterKeyHint="done"
           aria-label="公式输入"
         />
+      </div>
+
+      {/* 区间与颜色：画之前就能定这条曲线的范围和颜色 */}
+      <div className="fnbar fnbar-range">
+        <span className="fnbar-label">区间</span>
+        <input
+          className="fnbar-range-input" value={from} placeholder="从" inputMode="decimal"
+          aria-label="区间起点" autoComplete="off" spellCheck={false}
+          onChange={(e) => setFrom(e.currentTarget.value)}
+        />
+        <span className="fnbar-dash">–</span>
+        <input
+          className="fnbar-range-input" value={to} placeholder="到" inputMode="decimal"
+          aria-label="区间终点" autoComplete="off" spellCheck={false}
+          onChange={(e) => setTo(e.currentTarget.value)}
+        />
+        <span className="fnbar-spacer" />
+        <div className="fn-swatches" role="group" aria-label="曲线颜色">
+          {PALETTE.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={`fn-swatch${(pick ?? color) === c ? " on" : ""}`}
+              style={{ background: c }}
+              aria-label={`颜色 ${c}`}
+              aria-pressed={(pick ?? color) === c}
+              onClick={() => setPick(c)}
+            />
+          ))}
+        </div>
       </div>
 
       {/* 操作行：整排靠右——左边留白，x 代入值 / 求值 / 绘制依次排到右端 */}

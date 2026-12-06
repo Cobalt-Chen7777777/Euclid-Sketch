@@ -263,7 +263,7 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
 
   // ---- 公式添加（由函数面板传入表达式，返回是否成功） ----
   const onAddFormula = useAddFormula({
-    color, deg: settings.angleUnit === "deg", setShapes, setTab,
+    color, deg: settings.angleUnit === "deg", xRange: viewport.xRange as [number, number], setShapes, setTab,
     setMessage: setFormulaMsg, onToast: showToast,
   });
 
@@ -516,6 +516,7 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
               shapes={shapes}
               onDeleteShape={onDeleteShape}
               onClearCurves={onClearCurves}
+              color={color}
             />
           ) : null}
 

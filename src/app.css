@@ -1218,6 +1218,31 @@ button.with-icon svg { flex: none; }
   font-size: 11px;
   color: var(--tint-ink);
 }
+/* 区间与颜色：画之前就定这条曲线的范围与颜色 */
+.fnbar-range { flex-wrap: wrap; row-gap: 6px; }
+.fnbar-range-input {
+  flex: 0 0 52px;
+  width: 52px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  text-align: center;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.fnbar-dash { flex: none; color: var(--muted); font-size: 12px; }
+.fn-swatches { display: flex; flex-wrap: wrap; gap: 3px; justify-content: flex-end; max-width: 100%; }
+.fn-swatch {
+  width: 16px; height: 16px; padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+}
+.fn-swatch.on { box-shadow: 0 0 0 2px var(--tint-ink); }
+
 /* 算式模式：输入与结果都放大一号，像计算器那样一眼看清 */
 .fnpad-calc .fnbar-field { min-height: 76px; font-size: 14px; }
 .fnpad-calc .fnbar-result { font-size: 15px; min-height: 40px; font-weight: 600; }

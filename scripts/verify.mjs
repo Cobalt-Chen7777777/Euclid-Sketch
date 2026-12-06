@@ -1152,6 +1152,46 @@ async function main() {
     await c3.close();
   }
 
+  // ---------- 31. 函数面板：区间与颜色、省略括号的写法 ----------
+  {
+    const { page, context } = await newPage(browser);
+    await page.locator('.stage-top .seg button:has-text("函数")').click();
+    await page.waitForSelector(".fnpad");
+
+    await page.locator('.fnbar-range-input').first().fill("0");
+    await page.locator('.fnbar-range-input').nth(1).fill("3");
+    await page.locator(".fn-swatches .fn-swatch").nth(7).click();
+    await page.locator(".fnbar-field").fill("sin(x)");
+    await page.locator(".fnbar-draw").click();
+    await page.waitForTimeout(400);
+    const curve = await page.evaluate(() => {
+      const p = [...document.querySelectorAll('.canvas-svg path[fill="none"]')].at(-1);
+      const d = p?.getAttribute("d") ?? "";
+      const nums = [...d.matchAll(/-?\d+(?:\.\d+)?/g)].map(Number);
+      const xs = nums.filter((_, i) => i % 2 === 0);
+      return { stroke: p?.getAttribute("stroke"), w: Math.round(Math.max(...xs) - Math.min(...xs)), len: d.length };
+    });
+    record("画函数时能指定颜色", curve.stroke === "#dc2626", curve.stroke ?? "无");
+    record("画函数时能指定区间", curve.w > 10 && curve.w < 140, `x 跨度 ${curve.w}px`);
+
+    // 省略括号：sin x 应画出曲线，而不是一条空路径
+    await page.locator('.fnbar-range-input').first().fill("");
+    await page.locator('.fnbar-range-input').nth(1).fill("");
+    await page.locator(".fnbar-field").fill("sin x");
+    await page.locator(".fnbar-draw").click();
+    await page.waitForTimeout(350);
+    const len2 = await page.evaluate(() => (([...document.querySelectorAll('.canvas-svg path[fill="none"]')].at(-1)?.getAttribute("d")) ?? "").length);
+    record("sin x 这种写法能画出来", len2 > 100, `路径 ${len2} 字节`);
+
+    // 真正写错时给提示
+    await page.locator(".fnbar-field").fill("sinx");
+    await page.locator(".fnbar-draw").click();
+    await page.waitForTimeout(300);
+    const msg = await page.locator(".fnpad-error").innerText().catch(() => "");
+    record("写错时提示函数写法", msg.includes("sin(x)"), msg.slice(0, 40));
+    await context.close();
+  }
+
   await browser.close();
   const failed = results.filter((r) => !r.ok);
   console.log(`\n== ${results.length - failed.length}/${results.length} 通过 ==`);
