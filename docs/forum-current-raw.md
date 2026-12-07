@@ -372,8 +372,10 @@ MN 对同版本或更低版本的包会跳过安装。请先删除旧插件和�
 
 主推版本（0.4.0-beta.3）：
 
-- [Euclid Sketch-0.4.0-beta.3.mntemplate](https://github.com/Cobalt-Chen7777777/Euclid-Sketch/releases/download/v0.4.0-beta.3/Euclid.Sketch-0.4.0-beta.3-noai.mntemplate)
-- [Euclid Sketch-0.4.0-beta.3.mnaddon](https://github.com/Cobalt-Chen7777777/Euclid-Sketch/releases/download/v0.4.0-beta.3/Euclid.Sketch-0.4.0-beta.3-noai.mnaddon)
+- [Euclid Sketch-0.4.0-beta.3.mntemplate](https://bbs.marginnote.com.cn/uploads/short-url/2Jz279q0LgioAbG4okxUY9SBG0Z.mntemplate) (1.17 MB)
+- [Euclid Sketch-0.4.0-beta.3.mnaddon](https://bbs.marginnote.com.cn/uploads/short-url/6lbOY790mdkEmbRDkngCYQoe13J.mnaddon) (1.17 MB)
+
+若附件下载不便，也可以到 GitHub Release 下载：https://github.com/Cobalt-Chen7777777/Euclid-Sketch/releases/tag/v0.4.0-beta.3
 
 历史版本（回退用，附件同样提供）：
 
