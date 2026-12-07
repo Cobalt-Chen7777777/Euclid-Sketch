@@ -213,7 +213,7 @@ template/              # 场景模板配置（卡片菜单命令在此登记）
 1. **图片不能程序化写回 MN**：MN 场景插件未开放图片写入与建子卡接口。当前最优路径是「复制草图图片 → 卡片批注粘贴」，或导出 PNG 手动插子卡。
 2. **卡片菜单命令依赖模板**：只装 `.mnaddon` 时菜单项不出现（面板功能不受影响）。
 3. **外置浮窗未启用**：native 混合形态无法在开发环境真机验证，代码留档在 [docs/archive/native-hybrid](docs/archive/native-hybrid/)。
-4. **三角函数固定用弧度**（暂未提供 DEG/RAD 切换）。
+4. **TikZ 只导出代码**：需要本机有 TeX 才能编译；图片与立体模型不参与导出。
 
 ## 更新日志
 
@@ -225,6 +225,9 @@ template/              # 场景模板配置（卡片菜单命令在此登记）
 
 ## 致谢
 
+- **GeoSketch（Allen-Lofy）**：动态几何的构造式模型、构造脚本，以及把图形数据写进 PNG 实现往返的思路，参考了它的实现（<https://github.com/Allen-Lofy/GeoSketch>）
+- **Lucide**（ISC 许可）：工具栏与设置页的图标
+- **MathJax**（Apache-2.0）公式排版、**three.js**（MIT）立体模型、**React**（MIT）界面、**DOMPurify** 与 **marked**：AI 页的 Markdown 渲染与消毒
 - 设置页版式参考了 CardLink 插件的设置界面（分组卡片 + 图标行 + 胶囊子导航）
 - 立体图的透明 / 虚线画法参考立体几何教材与 GeoGebra 的惯例
 - 社区验证与反馈来自 MarginNote 中文社区的用户

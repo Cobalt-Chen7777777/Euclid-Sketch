@@ -1,14 +1,13 @@
 /**
- * 用 Discourse API 把帖子 68960 的正文更新到 0.3.0-beta.1。
+ * 用 Discourse API 更新主帖（68960 / post 151151）的正文。
  *
  * 用法：
- *   MN_API_KEY=xxx node scripts/forum-update.mjs --dry   # 只比对，不写入
- *   MN_API_KEY=xxx node scripts/forum-update.mjs         # 真正提交
+ *   MN_API_KEY=xxx node scripts/forum-update.mjs --dry                    # 只比对（默认改动集）
+ *   MN_API_KEY=xxx node scripts/forum-update.mjs --edits beta3 --write    # 用 beta3 那套改动并提交
  *
  * 为什么必须先 GET raw：帖子里的图片是上传后的 upload:// 引用，
- * 用我自己拼的文本覆盖会把图全弄丢。所以流程是「抓真实 raw → 局部替换 → 原样写回」。
+ * 用自己拼的文本整篇覆盖会把图全弄丢。所以流程是「抓真实 raw → 局部替换 → 原样写回」。
  */
-import { EDITS as EDITS_MODULE } from "./forum-edits.mjs";
 
 const BASE = "https://bbs.marginnote.com.cn";
 const POST_ID = 151151;
@@ -23,9 +22,30 @@ if (!KEY) {
 
 const headers = { "Api-Key": KEY, "Api-Username": USER, "Content-Type": "application/json" };
 
+// --edits beta3 → scripts/forum-edits-beta3.mjs；不给就用默认那套
+const editsArg = process.argv.includes("--edits")
+  ? process.argv[process.argv.indexOf("--edits") + 1]
+  : null;
+const editsModule = editsArg
+  ? await import(`./forum-edits-${editsArg}.mjs`)
+  : await import("./forum-edits.mjs");
+
+// 先抓线上真实正文：本地镜像可能已经落后，图片引用也只有线上那份是对的
+const got = await fetch(`${BASE}/posts/${POST_ID}.json`, { headers });
+if (!got.ok) {
+  console.error(`读帖子失败 HTTP ${got.status}：${(await got.text()).slice(0, 300)}`);
+  process.exit(1);
+}
+const raw = (await got.json()).raw;
+if (typeof raw !== "string" || raw.length < 100) {
+  console.error("拿到的正文不正常，中止。");
+  process.exit(1);
+}
+let out = raw;
+
 /** 每处改动：[名称, 原文匹配（字符串或正则）, 替换内容]；任一处未命中即中止 */
 // 改动清单见 scripts/forum-edits.mjs（与浏览器脚本共用）
-const EDITS = EDITS_MODULE;
+const EDITS = editsModule.EDITS;
 for (const [name, pattern, replacement] of EDITS) {
   const before = out;
   out = out.replace(pattern, replacement);
