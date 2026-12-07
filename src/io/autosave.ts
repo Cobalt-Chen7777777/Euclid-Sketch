@@ -4,6 +4,7 @@
  * - snapshots：最近几次的完整存档（环形 40 条），可在「历史记录」里恢复
  */
 import type { SketchDocument } from "../model/types";
+import { normalizeDocument } from "./documents";
 
 const DOC_KEY = "mathsketch.doc.v2";
 const SNAP_KEY = "mathsketch.snapshots.v2";
@@ -37,8 +38,7 @@ export function loadDoc(): SketchDocument | null {
   try {
     const raw = localStorage.getItem(DOC_KEY);
     if (!raw) return null;
-    const doc = JSON.parse(raw) as SketchDocument;
-    return Array.isArray(doc?.shapes) ? doc : null;
+    return normalizeDocument(JSON.parse(raw));
   } catch {
     return null;
   }

@@ -16,7 +16,7 @@ import { RailCustomizer } from "./RailCustomizer";
 import { SolidRows } from "./SolidRows";
 import {
   AngleIcon, ChevronIcon, EraserIcon, ExportIcon, GridIcon, ImageIcon, InfoIcon, MagnetIcon,
-  MinimizeIcon, PaletteIcon, PenIcon, PolygonIcon, ResetIcon, RulerIcon, SmoothIcon,
+  MinimizeIcon, PaletteIcon, PenIcon, PolygonIcon, ResetIcon, RulerIcon, ShapesIcon, SmoothIcon,
   StrokeWidthIcon, WindowIcon, WriteIcon,
 } from "../icons";
 import { PALETTE } from "../model/types";
@@ -387,6 +387,31 @@ export function SettingsPage({
                 />
               }
             />
+            <SettingRow
+              icon={<ShapesIcon />}
+              title="保留图形关键点"
+              subtitle="画圆、线段、矩形、多边形时顺手落下圆心与顶点，可以被中点、垂足这些构造引用"
+              trailing={
+                <Toggle
+                  checked={settings.keyPoints}
+                  label="保留图形关键点"
+                  onChange={(keyPoints) => onChange({ keyPoints })}
+                />
+              }
+            />
+            <SettingRow
+              icon={<ShapesIcon />}
+              title="显示顶点字母"
+              subtitle="关掉只是不显示 A / B / C 这些字母，标签本身还在，导出也不带它们"
+              trailing={
+                <Toggle
+                  checked={settings.showVertexLabels}
+                  label="显示顶点字母"
+                  onChange={(showVertexLabels) => onChange({ showVertexLabels })}
+                />
+              }
+            />
+            <SettingRow icon={<ShapesIcon />} title="删父时保留子图形" subtitle="关掉时删一个点会连带删掉依赖它的中点、垂线" trailing={<Toggle checked={settings.keepChildren} label="删父时保留子图形" onChange={(keepChildren) => onChange({ keepChildren })} />} />
             <SettingRow
               icon={<AngleIcon />}
               title="角度吸附特殊角"

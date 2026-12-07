@@ -15,6 +15,8 @@
 import type { LabelAnchor, Point2, Shape, TextShape } from "./types";
 import { newId } from "./types";
 import { polygonPoints } from "./geometry";
+import { textBox } from "./textMetrics";
+import { exactValue } from "./exact";
 
 /** A..Z，用完再 A₁..Z₁，再 A₂…：不重排已有字母，只往后取 */
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -113,6 +115,11 @@ const round2 = (v: number): string => {
   return String(Object.is(r, -0) ? 0 : r);
 };
 
+/** 数值标签的文字：能认成精确值就写 3π/4、√7/3，认不出来退回两位小数 */
+function num(v: number): string {
+  return exactValue(v)?.text ?? round2(v);
+}
+
 export function distance(a: Point2, b: Point2): number {
   return Math.hypot(b.x - a.x, b.y - a.y);
 }
@@ -134,22 +141,22 @@ export function valueText(shape: Shape, role: string): string | null {
   if (role === "value:length") {
     if (shape.type === "line" || shape.type === "ray") {
       const d = distance({ x: shape.x1, y: shape.y1 }, { x: shape.x2, y: shape.y2 });
-      return shape.type === "line" && shape.measure ? round2(d) : `|AB| = ${round2(d)}`;
+      return shape.type === "line" && shape.measure ? num(d) : `|AB| = ${num(d)}`;
     }
     return null;
   }
-  if (role === "value:radius") return shape.type === "circle" ? `r = ${round2(shape.r)}` : null;
+  if (role === "value:radius") return shape.type === "circle" ? `r = ${num(shape.r)}` : null;
   if (role === "value:area") {
     const pts = verticesOf(shape);
-    return pts.length >= 3 ? `S = ${round2(polygonArea(pts))}` : null;
+    return pts.length >= 3 ? `S = ${num(polygonArea(pts))}` : null;
   }
   if (role === "value:coord") {
-    return shape.type === "point" ? `(${round2(shape.x)}, ${round2(shape.y)})` : null;
+    return shape.type === "point" ? `(${num(shape.x)}, ${num(shape.y)})` : null;
   }
   if (role === "value:slope") {
     if (shape.type !== "line" && shape.type !== "ray") return null;
     const dx = shape.x2 - shape.x1;
-    return Math.abs(dx) < 1e-9 ? "k 不存在" : `k = ${round2((shape.y2 - shape.y1) / dx)}`;
+    return Math.abs(dx) < 1e-9 ? "k 不存在" : `k = ${num((shape.y2 - shape.y1) / dx)}`;
   }
   return null;
 }
@@ -165,11 +172,17 @@ function usedLetters(shapes: Shape[]): Set<string> {
   return used;
 }
 
+const SUBSCRIPTS = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"];
+
+/** 26 往后用下标：A₁…Z₁、A₂…，读起来仍是"一个字母" */
+const subscript = (n: number): string =>
+  String(n).split("").map((d) => SUBSCRIPTS[Number(d)] ?? d).join("");
+
 /** 第 n 个可用字母：A…Z，然后 A₁…Z₁、A₂… */
 export function letterAt(index: number): string {
   const base = LETTERS[index % 26]!;
   const round = Math.floor(index / 26);
-  return round === 0 ? base : `${base}${round}`;
+  return round === 0 ? base : `${base}${subscript(round)}`;
 }
 
 /** 图形颜色（坐标系这类没有 color 的退回墨色） */
@@ -189,6 +202,34 @@ function makeLabel(text: string, at: Point2, anchor: LabelAnchor, color: string)
     align: "center",
     anchor,
   };
+}
+
+interface LabelBox { x1: number; x2: number; y1: number; y2: number }
+
+/** 标签的包围盒：直接用画布排版用的那套文字度量，长字母、带下标的也不会算窄 */
+function labelBox(text: string, at: Point2): LabelBox {
+  const b = textBox({
+    id: "measure", type: "text", x: at.x, y: at.y, text, size: LABEL_SIZE, color: "#000", align: "center",
+  });
+  return { x1: b.x1, x2: b.x2, y1: b.y1, y2: b.y2 };
+}
+
+const boxesOverlap = (a: LabelBox, b: LabelBox): boolean =>
+  a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+
+/** 同一个位置挤了别的标签，就沿原方向一点点往外推，直到不撞 */
+function placeOffset(text: string, base: Point2, dir: Point2, occupied: LabelBox[]): Point2 {
+  let k = 1;
+  for (let i = 0; i < 6; i += 1) {
+    const off = { x: dir.x * k, y: dir.y * k };
+    const box = labelBox(text, { x: base.x + off.x, y: base.y + off.y });
+    if (!occupied.some((b) => boxesOverlap(b, box))) {
+      occupied.push(box);
+      return off;
+    }
+    k += 0.8;
+  }
+  return { x: dir.x * k, y: dir.y * k };
 }
 
 /** 字母相对顶点的偏移方向：从重心指向顶点，往外推一点 */
@@ -217,6 +258,11 @@ export function addVertexLabels(shapes: Shape[]): Shape[] {
     return letter;
   };
 
+  // 画布上已有的字母先占住位置，新字母绕着它们放
+  const occupied: LabelBox[] = shapes
+    .filter((s): s is TextShape => s.type === "text" && Boolean(s.anchor?.role.startsWith("vertex:")))
+    .map((s) => labelBox(s.text, { x: s.x, y: s.y }));
+
   const out: Shape[] = [];
   const labels: TextShape[] = [];
   let changed = false;
@@ -228,7 +274,7 @@ export function addVertexLabels(shapes: Shape[]): Shape[] {
     const center = centroidOf(pts);
     pts.forEach((p, i) => {
       const letter = take();
-      const off = outward(p, center);
+      const off = placeOffset(letter, p, outward(p, center), occupied);
       labels.push({
         ...makeLabel(letter, { x: p.x, y: p.y }, { shapeId: shape.id, role: `vertex:${i}`, dx: off.x, dy: off.y }, colorOf(shape)),
       });
@@ -300,4 +346,9 @@ export function labelRolesFor(shape: Shape): { role: string; label: string }[] {
 /** 这个图形当前有没有某类数值标签 */
 export function hasLabel(shapes: Shape[], shapeId: string, role: string): boolean {
   return shapes.some((s) => s.type === "text" && s.anchor?.shapeId === shapeId && s.anchor.role === role);
+}
+
+/** 去掉顶点字母（显示开关关掉时用）；长度、半径这类数值标签不受影响 */
+export function withoutVertexLabels(shapes: Shape[]): Shape[] {
+  return shapes.filter((s) => !(s.type === "text" && s.anchor?.role.startsWith("vertex:")));
 }

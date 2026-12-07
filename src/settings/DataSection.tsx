@@ -17,6 +17,7 @@ export interface DataActions {
   onExport: () => void;
   onExportPng: () => void;
   onWrite: () => void;
+  onRestore: () => void;
 }
 
 interface Props {
@@ -96,6 +97,12 @@ export function DataSection({ settings, onChange, data }: Props) {
         title="写入构图说明"
         subtitle="把画布图形清单写进目标卡片批注；图片用「导出 PNG」手动插入（MN 未开放图片直写接口）"
         onClick={data.onWrite}
+      />
+      <SettingRow
+        icon={<ImportIcon />}
+        title="从批注恢复草图"
+        subtitle="读取目标卡片批注里带的图形数据，还原成可编辑的图形（换设备、清过缓存时用）"
+        onClick={data.onRestore}
       />
     </SettingsGroup>
   </>

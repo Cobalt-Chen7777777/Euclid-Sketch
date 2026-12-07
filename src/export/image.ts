@@ -1,6 +1,8 @@
 /* eslint-disable no-restricted-globals, no-restricted-syntax -- 图片导出需要命令式 canvas 光栅化与下载 */
 /** 导出工具：SVG / 3D canvas → PNG Blob / dataURL */
 import type { SketchDocument } from "../model/types";
+import { embedText, isPng } from "../io/pngMeta";
+import { SKETCH_KEYWORD } from "../io/sketchCodec";
 
 /** 把 SVG 里 blob: 的 <image> 换成内联 dataURL（序列化后 blob 链接会失效） */
 async function inlineBlobImages(svg: SVGSVGElement): Promise<SVGSVGElement> {
@@ -87,6 +89,32 @@ export function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([arr], { type: mime });
 }
 
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  // 一次转 0x8000 字节：整块塞进 fromCharCode 会撑爆调用栈
+  let out = "";
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    out += String.fromCharCode(...bytes.subarray(i, i + step));
+  }
+  return btoa(out);
+}
+
+/** 把草图数据写进 PNG 的 iTXt 块；不是 PNG 就原样返回 */
+export function embedSketchText(dataUrl: string, text: string): string {
+  const comma = dataUrl.indexOf(",");
+  if (comma < 0 || !dataUrl.slice(0, comma).includes("image/png")) return dataUrl;
+  const bytes = base64ToBytes(dataUrl.slice(comma + 1));
+  if (!isPng(bytes)) return dataUrl;
+  return `data:image/png;base64,${bytesToBase64(embedText(bytes, SKETCH_KEYWORD, text))}`;
+}
+
 /** 触发浏览器下载 */
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -105,14 +133,16 @@ export function downloadDocument(doc: SketchDocument, filename = "sketch.json"):
   downloadBlob(blob, filename);
 }
 
-/** 渲染当前页面的导出图：3D 用抓帧回调，2D 用 SVG 转栅格 */
+/** 渲染当前页面的导出图：3D 用抓帧回调，2D 用 SVG 转栅格；embed 为要写进 PNG 的草图数据 */
 export async function renderExportDataUrl(
   tab: string,
   capture: (() => string) | null,
   svg: SVGSVGElement | null,
   bg: ExportBg = "paper",
+  embed?: string | null,
 ): Promise<{ dataUrl: string; name: string }> {
-  if (tab === "3d" && capture) return { dataUrl: capture(), name: "solid-model.png" };
+  const withEmbed = (dataUrl: string): string => (embed ? embedSketchText(dataUrl, embed) : dataUrl);
+  if (tab === "3d" && capture) return { dataUrl: withEmbed(capture()), name: "solid-model.png" };
   // 按长边目标像素决定倍率：插进卡片后是按原图像素显示的，
   // 之前固定 2× 只有面板那么大（~800px），放大就糊；这里保证长边至少 2400px
   if (svg) {
@@ -120,9 +150,20 @@ export async function renderExportDataUrl(
     const box = svg.getBoundingClientRect();
     const long = Math.max(box.width, box.height) || 800;
     const scale = Math.min(4, Math.max(2, 2400 / long));
-    return { dataUrl: await svgToPng(svgToDataURL(inlined), scale, EXPORT_BG[bg]), name: "math-sketch.png" };
+    const dataUrl = await svgToPng(svgToDataURL(inlined), scale, EXPORT_BG[bg]);
+    return { dataUrl: withEmbed(dataUrl), name: "math-sketch.png" };
   }
   throw new Error("没有可导出的画布");
+}
+
+/** 复制一段文本（TikZ 代码等）；失败返回 false */
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** 把图片 dataURL 写入剪贴板（用于直接粘贴进 MN 批注/卡片）；失败返回 false */

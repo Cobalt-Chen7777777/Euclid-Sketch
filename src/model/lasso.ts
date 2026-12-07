@@ -143,7 +143,7 @@ export function lassoSelect(shapes: Shape[], poly: Point2[]): string[] {
   if (poly.length < 2) return [];
   const xs = poly.map((q) => q.x); const ys = poly.map((q) => q.y);
   const lassoBox: BBox = { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys) };
-  return shapes
+  const ids = shapes
     .filter((s) => {
       if (s.type === "coord") return false;
       // 锚定在图形上的字母/数值标签不参与框选：它们跟着锚点走，
@@ -153,6 +153,13 @@ export function lassoSelect(shapes: Shape[], poly: Point2[]): string[] {
       return bOverlap(box, lassoBox) && bboxCaughtByLasso(box, poly, lassoBox);
     })
     .map((s) => s.id);
+  // 圆心 / 顶点这类跟着图形走的点：图形被圈中时不必把它们再算一份
+  const chosen = new Set(ids);
+  return ids.filter((id) => {
+    const s = shapes.find((q) => q.id === id);
+    if (!s?.def || (s.def.kind !== "center" && s.def.kind !== "shapeVertex")) return true;
+    return !s.def.parents.every((p) => chosen.has(p));
+  });
 }
 
 /**

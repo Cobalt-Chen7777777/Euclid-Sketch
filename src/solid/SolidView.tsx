@@ -13,6 +13,10 @@ import { blockHostTouch } from "../touchGuard";
 import { useSolidHandles } from "./useSolidHandles";
 import { modelVertices } from "./vertexLabels";
 import { sectionPoints, type SectionPlane } from "./section";
+import { buildGeometry } from "./geometry";
+import { spatialLabel, spatialPositions } from "./spatial";
+import { letterAt } from "../model/labels";
+import { pickSpatial, type SpatialPick } from "./pick3d";
 
 /** ghost：半透明面 + 棱线；solid：不透明面 + 可见棱实线 + 隐藏棱虚线 */
 export type SolidMode = "ghost" | "solid";
@@ -34,6 +38,11 @@ interface Props {
   editable?: boolean;
   /** 截面：与轴垂直的水平面或过轴的竖直面；不传则不画 */
   section?: SectionPlane | null;
+  /** 过三点截面：几圈交线（模型本地坐标），与 section 二选一 */
+  sectionLoops?: { x: number; y: number; z: number }[][] | null;
+  /** 画布取点模式：点棱或面就落一个空间点 */
+  pickMode?: boolean;
+  onSpatialPick?: (pick: SpatialPick) => void;
   /** 顶点字母（A/B/C…）：正方体、长方体、棱锥这类位置确定的模型才标 */
   vertexLabels?: boolean | undefined;
   /** 场景辅助：网格 / 坐标轴 / 棱线，默认都显示 */
@@ -71,52 +80,29 @@ function syncSectionLabels(
 }
 
 
-/** 按顶点数补/删字母 span；位置每帧由 syncVertexLabels 投影写入 */
-function syncVertexLetters(count: number, layer: React.RefObject<HTMLDivElement | null>): void {
+/** 按标签数组补/删 span；位置每帧由动画循环投影写入 */
+function syncVertexLetters(
+  labels: string[],
+  layer: React.RefObject<HTMLDivElement | null>,
+  /** 从第几个开始是空间点（这些字母用不同颜色，和顶点区分开） */
+  spatialFrom = Infinity,
+): void {
   const box = layer.current;
   if (!box) return;
-  while (box.children.length > count) box.removeChild(box.lastChild!);
-  const letters = "ABCDEFGHIJKLMNOP";
-  while (box.children.length < count) {
-    const span = document.createElement("span");
-    span.className = "solid-label";
-    const i = box.children.length;
-    span.textContent = i < letters.length ? letters[i]! : `${letters[i % letters.length]}${Math.floor(i / letters.length)}`;
-    box.appendChild(span);
-  }
-}
-
-function buildGeometry(solid: SolidShape): THREE.BufferGeometry {
-  const p = solid.params;
-  switch (solid.kind) {
-    case "cone":
-      return new THREE.ConeGeometry(p.r ?? 2, p.h ?? 3, Math.round(p.seg ?? 32));
-    case "cylinder":
-      return new THREE.CylinderGeometry(p.r ?? 1.5, p.r ?? 1.5, p.h ?? 3, Math.round(p.seg ?? 32));
-    case "sphere":
-      return new THREE.SphereGeometry(p.r ?? 2, Math.round(p.seg ?? 32), Math.round((p.seg ?? 32) / 2));
-    case "pyramid":
-      return new THREE.ConeGeometry(p.r ?? 2, p.h ?? 3, Math.round(p.sides ?? 4), 1);
-    case "torus":
-      return new THREE.TorusGeometry(p.r ?? 2, p.tube ?? 0.6, 16, Math.round(p.seg ?? 32));
-    case "cube":
-      return new THREE.BoxGeometry(p.a ?? 2, p.a ?? 2, p.a ?? 2);
-    case "box":
-      return new THREE.BoxGeometry(p.w ?? 3, p.h ?? 2, p.d ?? 1.6);
-    case "frustum":
-      return new THREE.CylinderGeometry(p.rTop ?? 1, p.r ?? 2, p.h ?? 3, Math.round(p.seg ?? 32));
-    case "prismFrustum":
-      return new THREE.CylinderGeometry(p.rTop ?? 0.9, p.r ?? 2, p.h ?? 3, Math.round(p.sides ?? 4), 1);
-    case "hemisphere":
-      return new THREE.SphereGeometry(p.r ?? 2, Math.round(p.seg ?? 32), Math.round((p.seg ?? 32) / 2), 0, Math.PI * 2, 0, Math.PI / 2);
-    default:
-      return new THREE.BoxGeometry(1, 1, 1);
-  }
+  while (box.children.length > labels.length) box.removeChild(box.lastChild!);
+  while (box.children.length < labels.length) box.appendChild(document.createElement("span"));
+  labels.forEach((text, i) => {
+    const span = box.children[i] as HTMLSpanElement | undefined;
+    if (!span) return;
+    const cls = i >= spatialFrom ? "solid-label solid-sp-label" : "solid-label";
+    if (span.className !== cls) span.className = cls;
+    if (span.textContent !== text) span.textContent = text;
+  });
 }
 
 export function SolidView({
   solid, height = "auto", onReady, mode = "ghost", resetSignal = 0, dark = false,
-  onParam, editable = false, section = null, grid: showGrid = true, axes: showAxes = true, edges: showEdges = true,
+  onParam, editable = false, section = null, sectionLoops = null, grid: showGrid = true, axes: showAxes = true, edges: showEdges = true, pickMode = false, onSpatialPick,
   vertexLabels = false,
 }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -135,6 +121,8 @@ export function SolidView({
   const axesRef = useRef<THREE.AxesHelper | null>(null);
   /** 相机适配：包围球半径 + 适配函数 */
   const radiusRef = useRef(2);
+  /** 拾取用：场景里的实体与棱线 */
+  const pickObjects = useRef<{ mesh: THREE.Object3D | null; line: THREE.Object3D | null }>({ mesh: null, line: null });
   const fitRef = useRef<((radius: number) => void) | null>(null);
   const [glError, setGlError] = useState(false);
   useEffect(() => {
@@ -412,6 +400,7 @@ export function SolidView({
       line.position.y = -cy;
     }
     group.add(mesh);
+    pickObjects.current = { mesh, line };
 
     // 实体模式下：先画一遍「全部棱线（虚线、不做深度测试）」再画一遍可见棱实线，
     // 这样被面挡住的棱呈现为虚线——教材里立体图的画法
@@ -430,9 +419,13 @@ export function SolidView({
     }
     group.add(line);
 
-    // 截面：一圈交线 + 半透明填充（跟着几何体一起做中心偏移）
-    const pts = section ? sectionPoints(solid, section) : [];
-    if (pts.length >= 2) {
+    // 截面：交线 + 半透明填充（跟着几何体一起做中心偏移）
+    const loopList: { x: number; y: number; z: number }[][] = sectionLoops?.length
+      ? sectionLoops
+      : (section ? [sectionPoints(solid, section)] : []);
+    let labelsDone = false;
+    for (const pts of loopList) {
+      if (pts.length < 2) continue;
       const at = mesh.position.y;
       const vecs = pts.map((p) => new THREE.Vector3(p.x, p.y + at, p.z));
       group.add(new THREE.LineLoop(
@@ -449,23 +442,69 @@ export function SolidView({
         }
         const fillGeo = new THREE.BufferGeometry();
         fillGeo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
-        // 圆截面的顶点是 72 个采样点，逐个标字母会糊成一团：只在多边形截面（≤ 8 个顶点）上标
-        const labelCount = vecs.length <= 8 ? vecs.length : 0;
-        anchorPosRef.current = labelCount > 0 ? vecs.map((v) => v.clone()) : [];
-        syncSectionLabels(labelCount, labelRef, anchorRef);
+        // 圆截面的顶点很密，逐个标字母会糊成一团：只在多边形截面（≤ 8 个顶点）上标
+        if (!labelsDone) {
+          const labelCount = vecs.length <= 8 ? vecs.length : 0;
+          anchorPosRef.current = labelCount > 0 ? vecs.map((v) => v.clone()) : [];
+          syncSectionLabels(labelCount, labelRef, anchorRef);
+          labelsDone = true;
+        }
         group.add(new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({
           color: 0xd2563b, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false,
         })));
       }
     }
-    if (pts.length < 2) { syncSectionLabels(0, labelRef, anchorRef); anchorPosRef.current = []; }
+    if (!labelsDone) { syncSectionLabels(0, labelRef, anchorRef); anchorPosRef.current = []; }
+    // 空间点（棱上 / 面上 / 垂足）：小蓝球
+    for (const p of spatialPositions(solid)) {
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.07, 12, 12),
+        new THREE.MeshBasicMaterial({ color: 0x2563eb }),
+      );
+      ball.position.set(p.x, p.y + mesh.position.y, p.z);
+      group.add(ball);
+    }
+
     // 顶点字母：按当前模型算一遍局部坐标（组会旋转，投影时再乘矩阵）
-    vertexPosRef.current = vertexLabels ? modelVertices(solid).map((v) => new THREE.Vector3(v[0], v[1], v[2])) : [];
-    syncVertexLetters(vertexPosRef.current.length, vertexLayerRef);
+    // 顶点字母（跟设置走）+ 空间点字母（总是显示，接在顶点后面取字母）
+    const verts = modelVertices(solid);
+    const positions: THREE.Vector3[] = [];
+    const labels: string[] = [];
+    if (vertexLabels) {
+      verts.forEach((v, i) => {
+        positions.push(new THREE.Vector3(v[0], v[1], v[2]));
+        labels.push(letterAt(i));
+      });
+    }
+    spatialPositions(solid).forEach((p, i) => {
+      positions.push(new THREE.Vector3(p.x, p.y, p.z));
+      labels.push(spatialLabel(solid, i));
+    });
+    vertexPosRef.current = positions;
+    if (vertexLayerRef.current) vertexLayerRef.current.style.fontSize = `${solid.labelSize ?? 12}px`;
+    syncVertexLetters(labels, vertexLayerRef, vertexLabels ? verts.length : 0);
 
     // 模型绕竖直轴转：底面多边形的朝向也能调
     group.rotation.y = (((solid.params.rotY ?? 0) * Math.PI) / 180);
-  }, [solid, mode, section, dark, showEdges, vertexLabels]);
+  }, [solid, mode, section, sectionLoops, dark, showEdges, vertexLabels]);
+
+  /** 按下与抬起的位移很小才算「点了一下」，免得旋转视角时误落点 */
+  const downRef = useRef<{ x: number; y: number; at: number } | null>(null);
+  const onPickDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!pickMode) return;
+    downRef.current = { x: e.clientX, y: e.clientY, at: Date.now() };
+  };
+  const onPickUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const down = downRef.current;
+    downRef.current = null;
+    if (!pickMode || !down || !onSpatialPick || !sceneRef.current || !solid) return;
+    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6 || Date.now() - down.at > 700) return;
+    const rect = mountRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const ndc = { x: ((e.clientX - rect.left) / rect.width) * 2 - 1, y: -((e.clientY - rect.top) / rect.height) * 2 + 1 };
+    const pick = pickSpatial(solid, sceneRef.current.camera, pickObjects.current, ndc, radiusRef.current);
+    if (pick) onSpatialPick(pick);
+  };
 
   if (glError) {
     return <div className="solid-mount solid-error" style={{ height: height === "auto" ? "100%" : height }}>当前设备不支持 WebGL，无法显示立体模型。可尝试更新 MarginNote 或使用 2D 构图。</div>;
@@ -473,8 +512,10 @@ export function SolidView({
   return (
     <div
       ref={mountRef}
-      className="solid-mount"
+      className={`solid-mount${pickMode ? " solid-picking" : ""}`}
       style={{ width: "100%", ...(height === "auto" ? {} : { height }) }}
+      onPointerDown={onPickDown}
+      onPointerUp={onPickUp}
     >
       {/* 拖动尺寸时的实时读数：手指正按着手柄，读数跟手走 */}
       {handles.active ? (

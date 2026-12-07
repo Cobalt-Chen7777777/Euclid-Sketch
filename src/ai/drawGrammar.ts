@@ -24,7 +24,11 @@ export interface DrawDocument {
   errors: DrawError[];
 }
 
-export const DRAW_COMMANDS = ["func", "param", "polar", "point", "line", "text", "view", "clear_ai"] as const;
+export const DRAW_COMMANDS = [
+  "func", "param", "polar", "point", "line", "text", "view", "clear_ai",
+  // 构造类：参数是之前画好的图形名字
+  "midpoint", "perp", "parallel", "foot", "circle3", "center", "inter",
+] as const;
 
 const HALF_WIDTH: Record<string, string> = {
   "（": "(",

@@ -8,7 +8,7 @@ export type Point2 = { x: number; y: number };
 
 import type { LayerProps } from "./layerProps";
 import type { SolidShape } from "./solidShape";
-export type { SolidKind, SolidShape } from "./solidShape";
+export type { SolidKind, SolidShape, SpatialPoint } from "./solidShape";
 import type { RegionShape } from "./regionShape";
 export type { LayerProps } from "./layerProps";
 export type { RegionShape } from "./regionShape";
@@ -335,6 +335,13 @@ export interface LabelAnchor {
   dy: number;
 }
 
+/**
+ * 构造式定义：这个图形由哪些父图形按什么规则算出来。
+ * 有 def 的图形，坐标只是缓存——真正的位置每次都由 solve.ts 从父图形重算，
+ * 所以拖一个自由点，中点、垂线、外接圆会跟着动。
+ */
+import type { ShapeDef } from "./def";
+
 export type Shape = (
   | CoordShape
   | CircleShape
@@ -357,7 +364,10 @@ export type Shape = (
   | TextShape
   | RegionShape
 ) &
-  LayerProps;
+  LayerProps & {
+    /** 构造式定义：有它时坐标由求解器重算（见 solve.ts） */
+    def?: ShapeDef; dragParent?: string;
+  };
 
 /** 可拖拽/可创建的 2D 图元类型（不含坐标系、函数、参数方程、3D、点） */
 export type PrimitiveType =
@@ -365,7 +375,11 @@ export type PrimitiveType =
   | "star" | "rhombus" | "trapezoid" | "arrow" | "angle";
 
 export interface SketchDocument {
-  version: 1;
+  /**
+   * 1 = 只有自由图形；2 = 带构造式定义（shape.def）。
+   * 读的时候两种都认，写的时候一律写 2。
+   */
+  version: 1 | 2;
   /** 2D 图形 */
   shapes: Shape[];
   /** 画布视图 */
@@ -377,7 +391,7 @@ export interface SketchDocument {
 }
 
 export const DEFAULT_DOCUMENT: SketchDocument = {
-  version: 1,
+  version: 2,
   shapes: [
     {
       id: "coord-default",

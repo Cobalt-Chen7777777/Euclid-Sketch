@@ -28,8 +28,13 @@ const DRAW_SPEC = `绘图命令（写在 [[draw]] 块里，一行一条，用世
 - func("表达式")：一元函数，也可写方程。例如 func("sin(x)")、func("x^2+y^2=4")、func("xy=1")。
 - param("x(t)", "y(t)", t0, t1)：参数方程。
 - polar("r(t)", t0, t1)：极坐标曲线。
-- point(x, y)：一个点。
-- line(x1, y1, x2, y2)：一条线段。
+- point(x, y)：一个点；point("A", x, y)：带名字的点（下面构造命令要用名字引用）。
+- line(x1, y1, x2, y2)：一条线段；line("s", x1, y1, x2, y2)：带名字的线段。
+- 构造命令（引用前面命名过的图形，结果是活的：拖父图形会跟着动）：
+  midpoint("M", "A", "B") 中点；foot("H", "P", "A", "B") 垂足；perp("p", "A", "B", "P") 垂线；
+  parallel("q", "A", "B", "P") 平行线；circle3("k", "A", "B", "C") 过三点的圆；
+  center("O", "A", "B", "C", "incenter") 三角形的四心（centroid / circumcenter / incenter / orthocenter）；
+  inter("X", "s", "k") 交点（两条线段或线段与圆）。
 - text("文字", x, y)：在坐标处写普通文字（顶点字母、简短标注）；不支持公式。
 - view(xMin, xMax, yMin, yMax)：把视口调整到这个范围。
 - clear_ai()：清空 AI 图层，必须单独一个块。

@@ -10,6 +10,7 @@ import { hitRegion } from "./region";
 import type { ImageShape, ImplicitShape, RegionShape } from "./types";
 import { imageHandles, imageHitTest } from "./image";
 import { textBox } from "./textMetrics";
+import { onShapeParam } from "./onShape";
 import { polyEdgeHandle, polyHandles, polyHitTest } from "./poly";
 import type {
   Point2,
@@ -60,8 +61,25 @@ function curveHandles(ink: InkShape): Handle[] {
   return out;
 }
 
-/** 返回图形的可拖拽控制点 */
-export function getHandles(shape: Shape): Handle[] {
+/** 返回图形的可拖拽控制点；传 shapes 时还能给出「线上点」沿宿主滑动的控制点 */
+export function getHandles(shape: Shape, shapes?: Shape[]): Handle[] {
+  // 线上点：只能沿宿主滑动，拖的时候把位置换算成参数 t
+  if (shape.def?.kind === "pointOnShape" && shapes && shape.type === "point") {
+    const host = shapes.find((s) => s.id === shape.def?.parents[0]);
+    if (host) {
+      return [{
+        id: "along",
+        at: { x: shape.x, y: shape.y },
+        apply: (s, w) => {
+          const t = onShapeParam(host, w);
+          if (t === null || !s.def) return s;
+          return { ...s, x: w.x, y: w.y, def: { ...s.def, params: { ...s.def.params, t } } } as Shape;
+        },
+      }];
+    }
+  }
+  // 其它构造出来的图形不能直接拖：位置由父图形决定，拖了也会被求解器拉回去
+  if (shape.def) return [];
   switch (shape.type) {
     case "circle":
     case "ellipse": {

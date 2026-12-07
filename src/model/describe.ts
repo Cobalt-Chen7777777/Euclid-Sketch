@@ -1,6 +1,15 @@
 /** 图形的一句话描述（图形列表与批注文本共用） */
 import type { Shape } from "./types";
 import { describeRegion } from "./region";
+import { describeDef } from "./def";
+import { encodeSketch, decodeSketch } from "../io/sketchCodec";
+import { decodeBase64, encodeBase64 } from "../io/base64";
+
+/** 图形在清单里的名字：优先用画布上的顶点字母，没有就叫「图形」 */
+function nameOf(shapes: Shape[], id: string): string {
+  const label = shapes.find((s) => s.type === "text" && s.anchor?.shapeId === id && s.anchor.role.startsWith("vertex:"));
+  return label && label.type === "text" ? label.text : "图形";
+}
 
 export function describeShape(s: Shape): string {
   switch (s.type) {
@@ -54,6 +63,8 @@ export function buildSketchReport(shapes: Shape[]): string {
   const solids: string[] = [];
   for (const s of shapes) {
     if (s.type === "coord") continue;
+    // 圆心 / 顶点这些跟着图形走的点不单独列：列出来只会把清单撑长
+    if (s.type === "point" && s.def && (s.def.kind === "center" || s.def.kind === "shapeVertex")) continue;
     if (s.type === "function") {
       fns.push(`f(x) = ${s.source || s.expr}（可在插件函数面板复现）`);
     } else if (s.type === "parametric") {
@@ -65,7 +76,8 @@ export function buildSketchReport(shapes: Shape[]): string {
     } else if (s.type === "solid") {
       solids.push(`${describeShape(s)} ${JSON.stringify(s.params)}`);
     } else {
-      geos.push(describeShape(s));
+      const relation = describeDef(s, (id) => nameOf(shapes, id));
+      geos.push(relation ? `${relation} ${describeShape(s)}` : describeShape(s));
     }
   }
   section("函数曲线（可在插件中复现）", fns);
@@ -75,5 +87,27 @@ export function buildSketchReport(shapes: Shape[]): string {
   section("立体模型", solids);
 
   lines.push("", "草图配图：请用插件「导出 PNG」保存，再在 MN 里作为图片或子卡插图插入。");
+  const data = encodeSketch(shapes);
+  if (data && data.length <= MAX_DATA_CHARS) {
+    lines.push("", `${DATA_MARK}${encodeBase64(data)}`);
+  }
   return lines.join("\n");
+}
+
+/** 批注里可还原数据行的标记 */
+export const DATA_MARK = "〔草图数据〕";
+
+/** 一行数据最多这么多字符：批注太长在 MN 里不好看，也怕撞上接口上限 */
+const MAX_DATA_CHARS = 6000;
+
+/** 从批注文字里取出图形数据；没有或读不出返回 null */
+export function parseSketchReport(text: string): Shape[] | null {
+  const at = text.indexOf(DATA_MARK);
+  if (at < 0) return null;
+  const rest = text.slice(at + DATA_MARK.length);
+  const line = rest.split("\n")[0] ?? "";
+  const b64 = line.trim();
+  if (!b64) return null;
+  const json = decodeBase64(b64);
+  return json ? decodeSketch(json) : null;
 }

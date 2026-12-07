@@ -51,6 +51,17 @@ export function LabelSection({ shape, shapes, onUpdateShape, onToggleLabel, onTa
         </div>
       ) : null}
       {isText ? (
+        <label className="param-row">
+          <span>字号</span>
+          <input
+            type="range" min={0.4} max={3} step={0.1} value={shape.size}
+            aria-label="字号"
+            onChange={(e) => onUpdateShape(shape.id, (s) => (s.type === "text" ? { ...s, size: Number(e.target.value) } : s))}
+          />
+          <output>{shape.size.toFixed(1)}</output>
+        </label>
+      ) : null}
+      {isText ? (
         <div className="chips">
           <button type="button" className="chip" onClick={() => rotate(-STEP)}>逆时针 15°</button>
           <button type="button" className="chip" onClick={() => rotate(STEP)}>顺时针 15°</button>

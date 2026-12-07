@@ -51,6 +51,7 @@ import { useTextEditing } from "./useTextEditing";
 import { loadDoc } from "./useDocAutosave";
 import { useAutoVertexLabels, useLabelSync, useToggleLabel } from "./useLabels";
 import { useCurveActions } from "./useCurveTools";
+import { useConstruct } from "./useConstruct";
 import { useShapeActions } from "./useShapeActions";
 import { useAddFormula } from "./useAddFormula";
 import { AutosaveNotice } from "./stage/AutosaveNotice";
@@ -96,7 +97,7 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
   // ---- 文档状态 ----
   const [doc, setDoc] = useState<SketchDocument>(() => loadDoc() ?? structuredClone(DEFAULT_DOCUMENT));
   /** 标签按锚点重算位置：图形一移动，顶点字母和数值标签就跟着（含隐藏状态） */
-  const { shapes, rawSetShapes } = useLabelSync(doc, setDoc);
+  const { shapes, rawSetShapes } = useLabelSync(doc, setDoc, settings.showVertexLabels);
 
   // 撤销/重做：包装 setShapes，所有改图形的操作自动进历史栈；新图形落地时补顶点字母
   const { commit, undo, redo, canUndo, canRedo, historyList, jumpBack, clearHistory } = useHistoryShapes(shapes, rawSetShapes);
@@ -166,11 +167,11 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
   }, [showToast]);
 
   // 复制/导出图共用同一个底色设置，深色卡片上选「透明」不会留白块
-  const { preview, copy: onCopyPng, closePreview } = useCopySketch(tab, captureRef, svgRef, (ok) =>
-    showToast(ok ? "草图图片已复制：去卡片批注长按粘贴即可" : "复制受限：已改为长按保存"), settings.exportBg);
+  const { preview, copy: onCopyPng, closePreview } = useCopySketch(tab, captureRef, svgRef, shapes, (ok) =>
+    showToast(ok ? "草图图片已复制：粘到别处再拿回来还能改" : "复制受限：已改为长按保存"), settings.exportBg);
 
   // 卡片读写与 AI 接线各自集中在一处，App 只做串联与布局
-  const { onSyncTargetCard, onExportPng, onWriteToMN, docToExport } = useCardActions({
+  const { onSyncTargetCard, onExportPng, onWriteToMN, onRestoreFromCard, onCopyTikz, docToExport } = useCardActions({
     shapes,
     doc,
     viewport,
@@ -180,6 +181,7 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
     svgRef,
     targetCard,
     refreshContext,
+    setShapes,
     showToast,
     exportBg: settings.exportBg,
   });
@@ -217,7 +219,7 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
     strokeWidth: settings.strokeWidth,
     eraserRadius: settings.eraserRadius,
     inkSmoothing: settings.inkSmoothing,
-    specialAngleSnap: settings.specialAngleSnap,
+    specialAngleSnap: settings.specialAngleSnap, keyPoints: settings.keyPoints, keepChildren: settings.keepChildren,
     dashStyle: settings.dashStyle,
     allowTouchDraw: settings.allowTouchDraw,
     palmReject: settings.palmReject,
@@ -268,12 +270,17 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
   });
 
   // 套索多选 + 剪贴板（复制 / 剪切 / 粘贴 / 删除）
-  const quickCreate = useAppQuickCreate({ viewport, color, layer: currentLayer, setShapes, onSelect: setSelectedId, onToast: showToast });
+  const quickCreate = useAppQuickCreate({ viewport, color, layer: currentLayer, setShapes, onSelect: setSelectedId, onToast: showToast, keyPoints: settings.keyPoints });
 
   const { shapesOpen, shapesAnchor, openShapes, closeShapes, onToggleHidden } = useShapesPanel(setShapes, setSelectedId);
   const imgVersion = useImageHydration(shapes);
-  const lasso = useLassoClipboard(shapes, setShapes, showToast);
+  const lasso = useLassoClipboard(shapes, setShapes, showToast, settings.keepChildren);
   const curveTools = useCurveActions(shapes, lasso.selectionIds, setShapes, viewport.xRange, color, showToast);
+  /** 构造工具：点父图形 → 落一个带 def 的图形；作完自动回到选择工具 */
+  const construct = useConstruct(shapes, setShapes, color, currentLayer, showToast, () => setTool("select"), () => { setTool("construct"); setOptionsOpen(false); });
+  const lassoActions = { onZeros: curveTools.zeros, onExtrema: curveTools.extrema, ...curveTools.conicButtons };
+  const shapeActions = useShapeActions(setShapes, setSelectedId, setTab, showToast, settings.keepChildren);
+  const drawerActions = { onTangent: curveTools.tangent, onDerivative: curveTools.onDerivative, onIntegral: curveTools.onIntegral, onStartConstruct: construct.start, onTransform: shapeActions.transform, onCopyTikz };
 
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -301,7 +308,6 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
   }, [setShapes]);
 
   // 删除 / 虚线 / 图片锁定 / 立体展开图：集中在一处
-  const shapeActions = useShapeActions(setShapes, setSelectedId, setTab, showToast);
   const { remove: onDeleteShape, toggleDashed: onToggleDashed, toggleLock: onToggleImageLock } = shapeActions;
   /** 等比缩放 / 默认大小 / 按真实比例校正（集中 hook） */
   const { onResizeImage, onFitImage, onNormalizeImage } = useImageActions(shapes, setShapes, viewport, showToast);
@@ -351,8 +357,9 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
     cardWriteRef.current = (nid) => { void onWriteToMN(nid); };
   });
 
-  const updateSolidParam = (key: string, value: number) => {
-    setSolid((prev) => (prev ? { ...prev, params: { ...prev.params, [key]: value } } : prev));
+  // 立体参数 / 空间点都是改同一个模型：形状数组里的那份也要跟着改，存档才对得上
+  const patchSolid = (fn: (x: SolidShape) => SolidShape) => {
+    setSolid((prev) => (prev ? fn(prev) : prev)); setShapes((prev) => prev.map((x) => (x.type === "solid" ? fn(x) : x)));
   };
 
   const onPickSolid = useCallback((kind: SolidKind) => {
@@ -420,6 +427,7 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
               onExport: () => downloadDocument(docToExport),
               onExportPng,
               onWrite: () => { void onWriteToMN(); },
+              onRestore: () => { void onRestoreFromCard(); },
             }}
           />
         </div>
@@ -464,6 +472,7 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
               currentLayer={currentLayer}
               onRequestText={textEdit.openAt}
               onEditText={textEdit.openEdit}
+              onConstructClick={construct.click}
             />
           ) : (
             <Suspense fallback={<div className="solid-loading">正在载入三维…</div>}>
@@ -472,7 +481,7 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
                 onExportPng={() => { void onExportPng(); }}
                 solid={solid}
                 onPick={onPickSolid}
-                onParam={updateSolidParam}
+                onParam={(key, value) => patchSolid((x) => ({ ...x, params: { ...x.params, [key]: value } }))} onSpatial={(points) => patchSolid((x) => ({ ...x, spatial: points }))} onLabelSize={(size) => patchSolid((x) => ({ ...x, labelSize: size }))}
                 onReady={(fn) => { captureRef.current = fn; }}
                 onNet={shapeActions.addNet}
                 panelSide={settings.solidPanelSide}
@@ -555,8 +564,8 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
               onPaste={lasso.paste}
               onDelete={() => { lasso.erasePicked(); setSelectedId(null); }}
               onClear={lasso.clear}
-              onFillBetween={curveTools.fillBetween}
-              onIntersect={curveTools.intersect}
+              onFillBetween={curveTools.fillBetween} onIntersect={curveTools.intersect}
+              {...lassoActions}
             />
             </>
           ) : null}
@@ -581,7 +590,7 @@ export function App({ systemDark = false, mnTheme = null }: AppProps = {}) {
               shapes={shapes} selectedId={selectedId}
               onUpdateShape={onUpdateShape}
               onToggleLabel={onToggleLabel}
-              onTangent={curveTools.tangent}
+              {...drawerActions}
               layers={layerOps}
               currentLayer={currentLayer}
               onSelectLayer={setCurrentLayer}

@@ -5,18 +5,25 @@
  */
 import { useCallback, useMemo } from "react";
 
-import { addValueLabel, addVertexLabels, hasLabel, removeLabels, syncLabels } from "./model/labels";
+import { addValueLabel, addVertexLabels, hasLabel, removeLabels, syncLabels, withoutVertexLabels } from "./model/labels";
+import { applyDefs } from "./model/solve";
 import type { Shape, SketchDocument } from "./model/types";
 
 export function useLabelSync(
   doc: SketchDocument,
   setDoc: React.Dispatch<React.SetStateAction<SketchDocument>>,
+  /** 关掉后画布与导出都不带顶点字母（文档里仍然保留，打开就回来） */
+  showVertexLabels = true,
 ): { shapes: Shape[]; rawSetShapes: React.Dispatch<React.SetStateAction<Shape[]>> } {
-  const shapes = useMemo(() => syncLabels(doc.shapes), [doc.shapes]);
+  // 先按父图形解算构造图形，再让标签跟到新位置；显示开关在这一步过滤
+  const shapes = useMemo(() => {
+    const list = syncLabels(applyDefs(doc.shapes));
+    return showVertexLabels ? list : withoutVertexLabels(list);
+  }, [doc.shapes, showVertexLabels]);
   const rawSetShapes = useCallback<React.Dispatch<React.SetStateAction<Shape[]>>>((updater) => {
     setDoc((prev) => ({
       ...prev,
-      shapes: typeof updater === "function" ? updater(syncLabels(prev.shapes)) : updater,
+      shapes: applyDefs(typeof updater === "function" ? updater(syncLabels(applyDefs(prev.shapes))) : updater),
     }));
   }, [setDoc]);
   return { shapes, rawSetShapes };

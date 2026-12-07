@@ -7,12 +7,12 @@ import { useHandleDrag } from "./useHandleDrag";
 import { createAngle } from "../model/angle";
 import { lassoSelect, shapeBBox } from "../model/lasso";
 import { moveSelection } from "./moveSelection";
-import { measureLine, measureWithLabel, pickOnCanvas } from "./toolCommit";
+import { constructPick, createByDrag, dragDerivedPoint, eraseShape, measureLine, measureWithLabel, pickOnCanvas, pickShapeAt, placePoint } from "./toolCommit";
 import { isEraseable, isSelectable, sortForRender } from "../model/layers";
 import { buildCurve } from "../model/curve";
 import { snapWorld } from "../model/snap";
 import { getHandles, hitTest, type Handle } from "../model/geometry";
-import { createPrimitiveByDrag } from "../model/create";
+import { withKeyPoints } from "../model/create";
 import { appendInkSamples } from "./inkSample";
 import { commitInk } from "./inkCommit";
 import { registerPointer } from "./pointerBook";
@@ -34,7 +34,7 @@ import type { DragState } from "./dragState";
 import { cursorFor } from "./toolCursor";
 import { textAt } from "./textPick";
 
-export type Tool = "select" | "place" | "pen" | "eraser" | "angle" | "lasso" | "curve" | "text" | "measure" | "pick";
+export type Tool = "select" | "place" | "pen" | "eraser" | "angle" | "lasso" | "curve" | "text" | "measure" | "pick" | "construct";
 
 /** 曲线收尾的双击判据：真机上 260ms 偏紧（笔双击常落在 280~320ms），放宽到 320ms / 1 格 */
 const CURVE_DBL_MS = 320;
@@ -49,8 +49,8 @@ export interface CanvasOptions {
   strokeWidth: number;
   eraserRadius: number;
   inkSmoothing: boolean;
-  /** 画角度时第二条边吸附到特殊角（30/45/60/90…） */
-  specialAngleSnap: boolean;
+  /** 画角度时第二条边吸附到特殊角（30/45/60/90…）；keyPoints：新画的图形顺手落下关键点 */
+  specialAngleSnap: boolean; keyPoints: boolean; keepChildren: boolean;
   /** 线型：画布样式开关——开启后画什么都画成虚线 */
   dashStyle: boolean;
   /** 手指触控作图：关闭后手指不能画图（双指平移缩放保留），仅 Apple Pencil / 鼠标可作图 */
@@ -92,10 +92,8 @@ interface Props {
   options: CanvasOptions;
   /** 新建图形归属的图层 */
   currentLayer: number;
-  /** 文字工具：在画布上点一下，交给上层打开文字编辑器 */
-  onRequestText?: (at: Point2) => void;
-  /** 双击已有文字：交给上层打开编辑器修改 */
-  onEditText?: (shape: TextShape) => void;
+  /** 文字 / 构造工具的回调：点画布后交给上层处理 */
+  onRequestText?: (at: Point2) => void; onEditText?: (shape: TextShape) => void; onConstructClick?: (id: string | null) => void;
   imgVersion?: number | undefined; // 图片补载后 +1，让被 memo 住的画布重绘
 }
 
@@ -105,7 +103,7 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
     currentLayer,
     svgRef, selectedId, onSelect, onToast, placeType, placeSides, penWidth, options,
     selectionIds, onSelectionChange, onToggleImageLock, frozen = false, imgVersion,
-    onRequestText, onEditText,
+    onRequestText, onEditText, onConstructClick,
   } = props;
 
   const [drag, setDrag] = useState<DragState>({ kind: "none" });
@@ -193,16 +191,16 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
       .reverse()
       .find((s) => s.type !== "coord" && hitTest(s, world, tolWorld));
     if (hit) {
-      setShapes((prev) => prev.filter((s) => s.id !== hit.id));
+      setShapes((prev) => eraseShape(prev, hit.id, options.keepChildren));
       if (selectedId === hit.id) onSelect(null);
     }
-  }, [shapes, v, setShapes, selectedId, onSelect, options.eraserRadius]);
+  }, [shapes, v, setShapes, selectedId, onSelect, options.eraserRadius, options.keepChildren]);
 
   const hitHandle = useCallback((sp: Point2): { id: string; handle: Handle } | null => {
     if (!selectedId) return null;
     const shape = shapes.find((s) => s.id === selectedId);
     if (!shape) return null;
-    for (const h of getHandles(shape)) {
+    for (const h of getHandles(shape, shapes)) {
       // 旋转钮会被夹在画面内（大图形时角点在屏幕外），命中判定要跟渲染保持一致
       const hs0 = toScreen(h.at, v);
       const hs = h.id === "rot" ? clampToView(hs0, v) : hs0;
@@ -295,6 +293,8 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
       onRequestText?.(worldRaw);
       return;
     }
+    // 构造工具：点中的图形交给上层当父对象，不在这里改任何坐标
+    if (tool === "construct") { constructPick(shapes, worldRaw, v, onConstructClick); return; }
     // 手柄只在选择 / 曲线工具下抢：绘制工具优先画新图形，避免在旧图形上起笔时改到它
     if ((tool === "select" || tool === "curve") && selectedId) {
       const hh = hitHandle(sp);
@@ -316,7 +316,7 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
       const tolW = (14 / v.width) * (v.xRange[1] - v.xRange[0]);
       const sel = selectedId ? shapes.find((s) => s.id === selectedId) : null;
       if (hitSelected(worldRaw)) { setDrag({ kind: "moveSel", last: worldRaw, ids: [...selectionIds] }); return; }
-      if (sel && hitTest(sel, worldRaw, tolW)) { setDrag({ kind: "moveSel", last: worldRaw, ids: [sel.id] }); return; }
+      if (sel && hitTest(sel, worldRaw, tolW)) { setDrag(sel.def ? { kind: "inverse", id: sel.id } : { kind: "moveSel", last: worldRaw, ids: [sel.id] }); return; }
       onSelectionChange([]);
     }
 
@@ -376,11 +376,7 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
     if (tool === "place" || tool === "measure") {
       const world = snap(worldRaw);
       if (tool === "place" && placeType === "point") {
-        const shape = createPrimitiveByDrag("point", world, world, color, placeSides);
-        if (shape) {
-          setShapes((prev) => [...prev, { ...shape, layer: currentLayer }]);
-          onSelect(shape.id);
-        }
+        placePoint(shapes, worldRaw, world, v, color, currentLayer, setShapes, onSelect, onToast);
         return;
       }
       setDrag({ kind: "draw", start: world, current: world, raw: world });
@@ -389,7 +385,7 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
 
 
     const tolWorld = (14 / v.width) * (v.xRange[1] - v.xRange[0]);
-    const hitShape = sortForRender(shapes).filter(isSelectable).reverse().find((s) => hitTest(s, worldRaw, tolWorld));
+    const hitShape = pickShapeAt(shapes, worldRaw, tolWorld);
     onSelect(hitShape ? hitShape.id : null);
   };
 
@@ -446,14 +442,13 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
 
     if (drag.kind === "moveSel") {
       const world = toWorld(sp, v);
-      const dx = world.x - drag.last.x;
-      const dy = world.y - drag.last.y;
-      if (dx !== 0 || dy !== 0) {
-        setShapes((prev) => moveSelection(prev, drag.ids, dx, dy));
+      if (world.x !== drag.last.x || world.y !== drag.last.y) {
+        setShapes((prev) => moveSelection(prev, drag.ids, world.x - drag.last.x, world.y - drag.last.y));
         setDrag({ kind: "moveSel", last: world, ids: drag.ids });
       }
       return;
     }
+    if (drag.kind === "inverse") { dragDerivedPoint(shapes, drag.id, toWorld(sp, v), setShapes); return; }
 
     if (drag.kind === "lasso") {
       const world = toWorld(sp, v);
@@ -536,10 +531,10 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
       onSelectionChange(ids);
       onToast?.(ids.length > 0 ? `已框选 ${ids.length} 个图形` : "框选区域内没有图形");
     } else if (drag.kind === "draw") {
-      const shape = tool === "measure" ? measureLine(drag.start, drag.current, color) : createPrimitiveByDrag(placeType, drag.start, drag.current, color, placeSides);
+      const shape = tool === "measure" ? measureLine(drag.start, drag.current, color) : createByDrag(placeType, drag.start, drag.current, color, placeSides, shapes);
       if (shape) {
         const styled = options.dashStyle ? ({ ...shape, dashed: true } as Shape) : shape;
-        setShapes((prev) => measureWithLabel([...prev, { ...styled, layer: currentLayer }], styled));
+        setShapes((prev) => measureWithLabel([...prev, ...withKeyPoints(styled, currentLayer, options.keyPoints)], styled));
         onSelect(styled.id);
       }
     } else if (drag.kind === "ink") {
@@ -600,7 +595,7 @@ export const Canvas2D = memo(function Canvas2D(props: Props) {
   // 拖动绘制/笔迹的实时预览
   const previewShape: Shape | null = anglePreview ?? (
     drag.kind === "draw"
-      ? createPrimitiveByDrag(placeType, drag.start, drag.raw, color, placeSides)
+      ? createByDrag(placeType, drag.start, drag.raw, color, placeSides, shapes)
       : drag.kind === "curve"
         ? (drag.points.length >= 2
             ? ({ id: "preview-curve", type: "ink", points: drag.points, color, width: penWidth, smooth: true } as Shape)

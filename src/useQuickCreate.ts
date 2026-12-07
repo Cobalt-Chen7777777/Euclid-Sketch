@@ -5,6 +5,7 @@
 import { useCallback } from "react";
 
 import { createPoly, isPolyKind } from "./model/poly";
+import { withKeyPoints } from "./model/create";
 import type { Shape } from "./model/types";
 import { newId } from "./model/types";
 
@@ -16,12 +17,14 @@ interface Options {
   setShapes: (updater: (prev: Shape[]) => Shape[]) => void;
   onSelect: (id: string | null) => void;
   onToast?: (msg: string) => void;
+  /** 是否顺便落下关键点（圆心 / 端点 / 顶点） */
+  keyPoints?: boolean;
 }
 
 /** 默认半径 / 半长（格） */
 const DEFAULT_R = 2;
 
-export function useQuickCreate({ color, layer, center, setShapes, onSelect, onToast }: Options) {
+export function useQuickCreate({ color, layer, center, setShapes, onSelect, onToast, keyPoints = true }: Options) {
   return useCallback(
     (kind: string, opts?: { sides?: number; r?: number; w?: number; h?: number; len?: number; deg?: number }) => {
       const cx = center?.x ?? 0;
@@ -78,11 +81,11 @@ export function useQuickCreate({ color, layer, center, setShapes, onSelect, onTo
       }
       const made = shape;
       if (!made) return;
-      setShapes((prev) => [...prev, { ...made, layer }]);
+      setShapes((prev) => [...prev, ...withKeyPoints(made, layer, keyPoints)]);
       onSelect(made.id);
       onToast?.("已按参数创建，可在「几何参数」里精确修改");
     },
-    [color, layer, center, setShapes, onSelect, onToast],
+    [color, layer, center, setShapes, onSelect, onToast, keyPoints],
   );
 }
 
@@ -94,6 +97,8 @@ export function useAppQuickCreate(args: {
   setShapes: (updater: (prev: Shape[]) => Shape[]) => void;
   onSelect: (id: string | null) => void;
   onToast?: (msg: string) => void;
+  /** 是否顺便落下关键点（圆心 / 端点 / 顶点） */
+  keyPoints?: boolean;
 }) {
   const { viewport, ...rest } = args;
   return useQuickCreate({

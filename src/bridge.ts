@@ -137,6 +137,17 @@ interface CommentsList {
   comments?: Array<{ index?: number; text?: string }>;
 }
 
+/** 读出卡片上所有批注的文字（读失败返回空数组） */
+export async function readComments(noteid: string): Promise<string[]> {
+  try {
+    const list = await mn.api<CommentsList>(`/notes/${noteid}/comments`);
+    if (list.error) return [];
+    return (list.comments ?? []).map((c) => c.text ?? "").filter((t) => t.length > 0);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * 写入或更新草图批注：同一张卡上已存在草图批注时改写它（保留一条），
  * 否则新增。更新用 expectedPrefix 防并发覆盖（内容已变则退回新增）。

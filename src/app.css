@@ -138,11 +138,12 @@ body {
   inset: 0;
   pointer-events: none;
   overflow: hidden;
+  font-size: 12px;
 }
 .solid-label {
   position: absolute;
   left: 0; top: 0;
-  font-size: 12px;
+  font-size: inherit;
   font-weight: 700;
   color: #d2563b;
   background: rgba(255, 253, 248, .82);
@@ -412,7 +413,41 @@ body {
   touch-action: none;
 }
 /* 画布绝对定位铺满：它不参与布局，容器高度就不会被它带着抖 */
+/* 曲面点：一行字母 + 两小行滑杆（角度 / 母线），比挤在一行好看 */
+.sp-row-controls { flex: 1 1 auto; display: grid; gap: 3px; min-width: 0; }
+.sp-sub { display: flex; align-items: center; gap: 6px; }
+.sp-sub > span:first-child { flex: none; width: 2.4em; font-size: 11px; color: var(--muted); }
+.sp-sub input { flex: 1 1 auto; min-width: 0; }
+.sp-sub output { flex: none; width: 3em; text-align: right; font-size: 11px; color: var(--muted); }
+
+/* 空间点字母：面板里直接改，窄到只放两三个字符 */
+.sp-label-input,
+/* 比 .param-row input 更具体，否则会被那边的 padding / flex 盖掉 */
+.param-row > .sp-label-input {
+  flex: none;
+  width: 2.8em;
+  padding: 5px 2px;
+  text-align: center;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* 空间点的字母用蓝色，和模型顶点（墨色）分开 */
+.solid-labels .solid-sp-label { color: #2563eb; font-weight: 700; }
 .solid-mount canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; z-index: 0; }
+/* 画布取点模式：十字光标 + 一圈提示边，避免不知道自己在点名模式 */
+.solid-mount.solid-picking { cursor: crosshair; }
+.solid-mount.solid-picking::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px rgba(37, 99, 235, .5);
+}
 /* 拖动尺寸的实时读数：贴在左下角，深底白字，不挡模型 */
 .solid-hud {
   position: absolute;
@@ -952,6 +987,41 @@ button.with-icon svg { flex: none; }
   display: grid; gap: 20px; align-content: start;
 }
 .drawer-sec { display: grid; gap: 9px; }
+/* 构造一节里「心 / 正多边形顶点 / 等分点」这三行：四列对齐，按钮不挤 */
+.construct-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.construct-row > span:first-child { white-space: nowrap; }
+.construct-row .set-select { width: 100%; min-width: 0; }
+.construct-row .span2 { grid-column: span 2; }
+.construct-row .chip { padding: 5px 10px; }
+
+/* 小标题：和分组标题区分开，比它轻一档 */
+.drawer-sub { margin: 0; font-size: 11px; font-weight: 600; color: var(--muted); }
+/* 抽屉里的按钮与色板紧凑一档：构造一节有十几个按钮，宽松版会把抽屉撑得很长 */
+.drawer .chip { padding: 6px 10px; font-size: 11px; }
+.drawer .chips { gap: 6px; }
+.drawer .swatches { gap: 6px; }
+.drawer .swatch { max-width: 30px; justify-self: center; }
+/* 分组标题：把抽屉里的一长串小节切成「画布 / 选中的图形 / 曲线与构造 / 新建 / 图层与导出」 */
+.drawer-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 2px 0 -10px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: .6px;
+}
+.drawer-group svg { flex: none; opacity: .8; }
+.drawer-body > .drawer-group:first-child { border-top: none; padding-top: 0; }
 .drawer-sec h3 {
   margin: 0 0 1px; font-size: 12px; font-weight: 700;
   color: var(--muted); letter-spacing: .4px;
@@ -961,9 +1031,10 @@ button.with-icon svg { flex: none; }
   color: var(--accent, #2563eb); margin-left: 4px;
 }
 .drawer-row {
-  display: grid; grid-template-columns: 34px 1fr 44px;
+  display: grid; grid-template-columns: 68px 1fr 44px;
   align-items: center; gap: 8px; font-size: 12px;
 }
+.drawer-row > span:first-child { white-space: nowrap; }
 .drawer-row output {
   text-align: right; color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -1116,6 +1187,17 @@ button.with-icon svg { flex: none; }
   font-family: ui-monospace, Menlo, monospace; font-size: 11.5px;
 }
 .fnpad-empty { margin: 0; font-size: 11px; color: var(--muted); }
+/* 写法提示：每种方程自己一行，例子用等宽字 */
+.fnpad-hints { display: block; line-height: 1.55; }
+.fnpad-hint-row { display: block; }
+.fnpad-hint-row b { font-weight: 600; color: var(--ink); margin-right: 6px; }
+.fnpad-hints code {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--muted);
+  background: none;
+  padding: 0;
+}
 
 /* 工具条：公式一行铺满、操作一行跟在下面 */
 .fnbar {
@@ -1126,6 +1208,12 @@ button.with-icon svg { flex: none; }
   min-width: 0;
 }
 .fnbar-input { align-items: flex-start; }
+/* f(x) 跟输入框第一行齐平：框内 6px 内边距 + 1px 边框，字号行高也跟框一致 */
+.fnbar-input .fnbar-label {
+  padding-top: 7px;
+  line-height: 1.35;
+  font-size: 13px;
+}
 .fnbar-actions { gap: 6px; }
 .fnbar-spacer { flex: 1 1 auto; }
 .fnbar-label {
@@ -1243,9 +1331,41 @@ button.with-icon svg { flex: none; }
 }
 .fn-swatch.on { box-shadow: 0 0 0 2px var(--tint-ink); }
 
-/* 算式模式：输入与结果都放大一号，像计算器那样一眼看清 */
-.fnpad-calc .fnbar-field { min-height: 76px; font-size: 14px; }
-.fnpad-calc .fnbar-result { font-size: 15px; min-height: 40px; font-weight: 600; }
+/* 算式模式：像一台计算器——加宽、输入与结果放大、按键加高、等号按钮更大 */
+.fnpad-calc { width: min(400px, calc(100% - 24px)); max-height: min(88%, 680px); }
+.fnpad-calc .fnbar-field { min-height: 58px; font-size: 15px; }
+.fnpad-calc .fnbar-result { min-height: 46px; font-size: 18px; font-weight: 600; letter-spacing: .2px; }
+/* 还没算的时候那行是提示语，不该按结果显示得那么重 */
+.fnpad-calc .fnbar-result.empty { font-size: 13.5px; font-weight: 500; letter-spacing: 0; }
+/* 算式模式里等号跟函数模式的「绘制」一样，靠右放一个小按钮 */
+.fnpad-calc .fnbar-draw { height: 34px; min-width: 46px; padding: 0 12px; font-size: 15px; }
+.fnpad-calc .fnpad-fnkey { height: 32px; }
+.fnpad-calc .fnpad-key { height: 38px; font-size: 14.5px; }
+
+/* 最近几次算式：点一下放回输入框 */
+.fnpad-hist {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 1px 0 3px;
+}
+.fnpad-hist-item {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 200px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 11px;
+}
+.fnpad-hist-expr {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px;
+}
+.fnpad-hist-item b { color: var(--tint-ink); font-weight: 600; white-space: nowrap; }
 
 /* 函数键：一行 5 个，共 3 行 */
 .fnpad-fnkeys {
@@ -1294,6 +1414,24 @@ html:has(.panel.theme-dark) { background: transparent; }
   /* 深色下加强列表项 / 色块对比（用户反馈「图形下的 UI 反色 / 显色 bug」） */
   --item-bg: #383430;
   --item-line: #5a544c; border-radius: 0; }
+
+/* 小屏（迷你条展开、短窗口）：计算器把按键和留白压一档，尽量一屏放完 */
+@media (max-height: 760px) {
+  .fnpad { gap: 6px; padding: 8px 10px 10px; }
+  .fnpad-calc .fnbar-field { min-height: 46px; }
+  .fnpad-calc .fnbar-result { min-height: 38px; font-size: 16px; }
+  .fnpad-calc .fnbar-draw { height: 34px; }
+  .fnpad-calc .fnpad-fnkey { height: 28px; font-size: 11px; }
+  .fnpad-calc .fnpad-key { height: 32px; font-size: 13px; }
+  .fnpad-hist-item { padding: 3px 8px; }
+}
+@media (max-height: 640px) {
+  .fnpad { gap: 4px; }
+  .fnpad-calc .fnpad-fnkey { height: 23px; }
+  .fnpad-calc .fnpad-key { height: 26px; font-size: 12.5px; }
+  .fnpad-calc .fnbar-field { min-height: 36px; }
+  .fnpad-calc .fnbar-result { min-height: 34px; font-size: 15px; }
+}
 
 /* 键盘弹起时保持输入行可见：sheet 内部滚动，输入行吸顶 */
 .fnpad:focus-within .fnbar {
@@ -1530,7 +1668,7 @@ a.set-row {
   display: flex; align-items: center; gap: 8px;
   font-size: 13px; color: var(--ink);
 }
-.param-row > span:first-child { flex: none; width: 34px; color: var(--muted); }
+.param-row > span:first-child { flex: none; width: 56px; white-space: nowrap; color: var(--muted); }
 .param-row input {
   flex: 1; min-width: 0;
   padding: 7px 10px;

@@ -6,9 +6,10 @@
  * 渲染只关心「一条闭合的世界坐标折线」，由 ShapeLayer 转成屏幕路径。
  * 采样按当前视口走：缩放/平移后填充跟着看见的范围走，不会在 ±10 处断掉。
  */
-import type { Point2, Range, RegionShape } from "./types";
+import type { Point2, Range, RegionShape, Shape } from "./types";
 import { newId } from "./types";
 import { safeCompile } from "./formula";
+import { outlineOf, outlinesBox } from "./outline";
 
 /** 一条横线采样多少个点：填充边界不需要像曲线那样加密 */
 const SAMPLES = 220;
@@ -66,6 +67,7 @@ export interface RegionDraw {
  * view 是可见范围：不等式区域一直填到可见边界，所以画面边缘总有填充，不会露出缝。
  */
 export function regionPolygon(shape: RegionShape, view: { xRange: Range; yRange: Range }): RegionDraw {
+  if (shape.mode === "parts") return { points: shape.parts?.[0] ?? [] };
   const [vx0, vx1] = view.xRange;
   const [vy0, vy1] = view.yRange;
   // 定义域与视口取交集
@@ -114,9 +116,27 @@ export function regionBBox(polygon: Point2[]): { x1: number; y1: number; x2: num
 
 /** 一段不等式的读法（列表里显示用） */
 export function describeRegion(shape: RegionShape): string {
+  if (shape.mode === "parts") return `${shape.parts?.length ?? 0} 块轮廓组合`;
   if (shape.mode === "between") return `${shape.upper ?? "?"} 与 ${shape.lower ?? "?"} 之间`;
   const sign = shape.rel === "lt" ? "<" : shape.rel === "lte" ? "≤" : shape.rel === "gt" ? ">" : "≥";
   return `y ${sign} ${shape.expr}`;
+}
+
+/** 把几个封闭图形合成一块「挖空填充」区域（重叠部分挖空） */
+export function makeHolesRegion(shapes: Shape[], color: string): RegionShape | null {
+  const parts = shapes.map(outlineOf).filter((p): p is Point2[] => Boolean(p && p.length >= 3));
+  if (parts.length < 2) return null;
+  const box = outlinesBox(parts);
+  if (!box) return null;
+  return {
+    id: `region-holes-${Math.random().toString(36).slice(2, 8)}`,
+    type: "region",
+    mode: "parts",
+    parts,
+    xRange: [box.x1, box.x2],
+    color,
+    opacity: 0.18,
+  };
 }
 
 /** 单个 x 上的函数值 */
@@ -131,6 +151,14 @@ function valueAt(expr: string, x: number, deg: boolean): number | null {
 
 /** 命中判定：不依赖视口——不等式按点的 y 与曲线比较，两曲线间看是否夹在上下之间 */
 export function hitRegion(shape: RegionShape, p: Point2): boolean {
+  if (shape.mode === "parts") {
+    // 奇偶规则：落在奇数个轮廓内算填充（挖空处是偶数层）
+    let inside = false;
+    for (const part of shape.parts ?? []) {
+      if (pointInRegion(part, p)) inside = !inside;
+    }
+    return inside;
+  }
   const [x0, x1] = shape.xRange;
   if (p.x < Math.min(x0, x1) || p.x > Math.max(x0, x1)) return false;
   const deg = Boolean(shape.deg);
@@ -147,6 +175,10 @@ export function hitRegion(shape: RegionShape, p: Point2): boolean {
 
 /** 包围盒：不等式区域没有上/下界，取一个足够大的框（选中框与套索用） */
 export function regionShapeBBox(shape: RegionShape): { x1: number; y1: number; x2: number; y2: number } | null {
+  if (shape.mode === "parts") {
+    const all = (shape.parts ?? []).flat();
+    return regionBBox(all);
+  }
   const [a, b] = shape.xRange;
   const x0 = Math.min(a, b);
   const x1 = Math.max(a, b);

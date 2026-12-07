@@ -14,9 +14,22 @@ interface Props {
   onFillBetween?: () => void;
   /** 求选中两条曲线的交点 */
   onIntersect?: () => void;
+  /** 选中一条曲线时标出它的零点 */
+  onZeros?: () => void;
+  /** 选中一条曲线时标出它的极值点 */
+  onExtrema?: () => void;
+  /** 选中三个点时按焦点作椭圆 / 双曲线（前两个是焦点，第三个是经过的点） */
+  onEllipse?: (() => void) | undefined;
+  onHyperbola?: (() => void) | undefined;
+  /** 选中一个点 + 一条线时作抛物线（点为焦点，线为准线） */
+  onParabola?: (() => void) | undefined;
+  /** 选中两个点（其中一个是线上点）时作轨迹 */
+  onLocus?: (() => void) | undefined;
+  /** 选中两个以上封闭图形时作挖空填充 */
+  onHoles?: (() => void) | undefined;
 }
 
-export function LassoBar({ count, clipCount, onCopy, onCut, onPaste, onDelete, onClear, onFillBetween, onIntersect }: Props) {
+export function LassoBar({ count, clipCount, onCopy, onCut, onPaste, onDelete, onClear, onFillBetween, onIntersect, onZeros, onExtrema, onEllipse, onHyperbola, onParabola, onLocus, onHoles }: Props) {
   if (count === 0 && clipCount === 0) return null;
   return (
     <div className="lasso-bar" role="toolbar" aria-label="框选操作">
@@ -31,6 +44,17 @@ export function LassoBar({ count, clipCount, onCopy, onCut, onPaste, onDelete, o
           {onIntersect && count >= 2 ? (
             <button type="button" onClick={onIntersect}>求交点</button>
           ) : null}
+          {onZeros && count >= 1 ? (
+            <button type="button" onClick={onZeros}>零点</button>
+          ) : null}
+          {onExtrema && count >= 1 ? (
+            <button type="button" onClick={onExtrema}>极值</button>
+          ) : null}
+          {onEllipse ? <button type="button" onClick={onEllipse}>作椭圆</button> : null}
+          {onHyperbola ? <button type="button" onClick={onHyperbola}>作双曲线</button> : null}
+          {onParabola ? <button type="button" onClick={onParabola}>作抛物线</button> : null}
+          {onLocus ? <button type="button" onClick={onLocus}>作轨迹</button> : null}
+          {onHoles ? <button type="button" onClick={onHoles}>挖空填充</button> : null}
           <button type="button" className="danger" onClick={onDelete}>删除</button>
           <button type="button" onClick={onClear}>取消</button>
         </>

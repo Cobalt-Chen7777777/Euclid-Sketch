@@ -1,9 +1,11 @@
 /** 卡片读写：同步目标卡、导出 PNG、把草图写进批注，以及导出文档的派生值。 */
 import { useCallback, useMemo } from "react";
 
-import { upsertComment } from "./bridge";
-import { dataUrlToBlob, downloadBlob, renderExportDataUrl, type ExportBg } from "./export/image";
-import { buildSketchReport } from "./model/describe";
+import { readComments, upsertComment } from "./bridge";
+import { copyTextToClipboard, dataUrlToBlob, downloadBlob, renderExportDataUrl, type ExportBg } from "./export/image";
+import { toTikz } from "./export/tikz";
+import { buildSketchReport, parseSketchReport } from "./model/describe";
+import { encodeSketch } from "./io/sketchCodec";
 import type { Shape, SketchDocument } from "./model/types";
 import type { Viewport } from "./canvas/viewport";
 import { toExportDoc } from "./io/documents";
@@ -18,15 +20,20 @@ export function useCardActions(o: {
   svgRef: React.RefObject<SVGSVGElement | null>;
   targetCard: string;
   refreshContext: () => Promise<string | null>;
+  setShapes: React.Dispatch<React.SetStateAction<Shape[]>>;
   showToast: (msg: string) => void;
   exportBg: ExportBg;
 }): {
   onSyncTargetCard: () => Promise<void>;
   onExportPng: () => Promise<void>;
   onWriteToMN: (noteidArg?: string) => Promise<void>;
+  onRestoreFromCard: (noteidArg?: string) => Promise<void>;
+  /** 把画布导出成 TikZ 代码并复制到剪贴板 */
+  onCopyTikz: () => Promise<void>;
   docToExport: SketchDocument;
 } {
-  const { shapes, doc, viewport, gridStep, tab, captureRef, svgRef, targetCard, refreshContext, showToast, exportBg } = o;
+  const { shapes, doc, viewport, gridStep, tab, captureRef, svgRef, targetCard, refreshContext,
+    setShapes, showToast, exportBg } = o;
 
   /** 顶栏「同步」：把目标卡对齐到 MN 里当前聚焦/点选的卡 */
   const onSyncTargetCard = useCallback(async () => {
@@ -40,7 +47,9 @@ export function useCardActions(o: {
 
   const onExportPng = async () => {
     try {
-      const { dataUrl, name } = await renderExportDataUrl(tab, captureRef.current, svgRef.current, exportBg);
+      const { dataUrl, name } = await renderExportDataUrl(
+        tab, captureRef.current, svgRef.current, exportBg, encodeSketch(shapes),
+      );
       downloadBlob(dataUrlToBlob(dataUrl), name);
       showToast("PNG 已导出；想作为子卡插图，可在 MN 里给当前卡添加子卡后插入该图");
     } catch (e) {
@@ -71,5 +80,36 @@ export function useCardActions(o: {
 
   const docToExport = useMemo(() => toExportDoc(doc, viewport, gridStep), [doc, viewport, gridStep]);
 
-  return { onSyncTargetCard, onExportPng, onWriteToMN, docToExport };
+  /** 从目标卡批注里把草图数据读回来：换台设备、清过缓存也能接着改 */
+  const onRestoreFromCard = async (noteidArg?: string) => {
+    const fresh = noteidArg ? null : await refreshContext();
+    const nid = noteidArg ?? fresh ?? targetCard;
+    if (!nid) {
+      showToast("请先在 MN 里点选卡片（或在卡片菜单点「设为草图目标卡」）");
+      return;
+    }
+    const texts = await readComments(nid);
+    let restored: Shape[] | null = null;
+    for (const t of texts) {
+      restored = parseSketchReport(t);
+      if (restored) break;
+    }
+    if (!restored) {
+      showToast("这张卡的批注里没有可还原的草图数据");
+      return;
+    }
+    setShapes((prev) => [...prev, ...restored!]);
+    showToast(`已从批注还原 ${restored.length} 个图形`);
+  };
+
+  const onCopyTikz = async () => {
+    const { code, skipped } = toTikz(shapes, viewport);
+    if (await copyTextToClipboard(code)) {
+      showToast(skipped.length > 0 ? `TikZ 已复制（${skipped.join("、")} 没有导出）` : "TikZ 代码已复制，粘进 LaTeX 就能编译");
+    } else {
+      showToast("复制失败：当前环境不允许写剪贴板");
+    }
+  };
+
+  return { onSyncTargetCard, onExportPng, onWriteToMN, onRestoreFromCard, onCopyTikz, docToExport };
 }

@@ -72,6 +72,12 @@ export interface SketchSettings {
   exportBg: ExportBg;
   /** 标注：新图形自动标顶点字母（A / B / C …，不重排已有字母） */
   autoVertexLabels: boolean;
+  /** 新画的图形是否自动补关键点（圆心、端点、顶点），这些点能被构造引用 */
+  keyPoints: boolean;
+  /** 是否显示画布上已有的顶点字母（关掉只是不显示，标签还在） */
+  showVertexLabels: boolean;
+  /** 删掉父图形时保留依赖它的构造图形（把它们降级成自由图形） */
+  keepChildren: boolean;
   /** 新画的曲线按角度制解释三角函数（每个图形自己记住，旧图仍按弧度） */
   angleUnit: "rad" | "deg";
   /** 3D 参数面板贴哪一侧（模型在另一侧） */
@@ -117,6 +123,9 @@ export const DEFAULT_SETTINGS: SketchSettings = {
   openAsMini: false,
   exportBg: "paper",
   autoVertexLabels: true,
+  keyPoints: true,
+  showVertexLabels: true,
+  keepChildren: false,
   angleUnit: "rad",
   solidPanelSide: "right",
   solidPanelOpen: true,
@@ -243,6 +252,9 @@ export function normalizeSettings(raw: unknown): SketchSettings {
     openAsMini: readBoolean(source.openAsMini, DEFAULT_SETTINGS.openAsMini),
     exportBg: readExportBg(source.exportBg, DEFAULT_SETTINGS.exportBg),
     autoVertexLabels: readBoolean(source.autoVertexLabels, DEFAULT_SETTINGS.autoVertexLabels),
+    keyPoints: readBoolean(source.keyPoints, DEFAULT_SETTINGS.keyPoints),
+    showVertexLabels: readBoolean(source.showVertexLabels, DEFAULT_SETTINGS.showVertexLabels),
+    keepChildren: readBoolean(source.keepChildren, DEFAULT_SETTINGS.keepChildren),
     angleUnit: source.angleUnit === "deg" ? "deg" : "rad",
     solidPanelSide: source.solidPanelSide === "left" ? "left" : "right",
     solidPanelOpen: readBoolean(source.solidPanelOpen, DEFAULT_SETTINGS.solidPanelOpen),

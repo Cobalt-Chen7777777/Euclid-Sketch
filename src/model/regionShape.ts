@@ -11,7 +11,13 @@ export type RegionRel = "lt" | "lte" | "gt" | "gte";
 export interface RegionShape {
   id: string;
   type: "region";
-  mode: "between" | "ineq";
+  /**
+   * between：两条曲线之间；ineq：不等式；
+   * parts：若干个闭合轮廓按 even-odd 填充（圆里挖掉正方形就用它）
+   */
+  mode: "between" | "ineq" | "parts";
+  /** mode = parts 时的轮廓（世界坐标，首尾自动闭合） */
+  parts?: { x: number; y: number }[][];
   /** 上边界 y = upper(x) */
   upper?: string;
   /** 下边界 y = lower(x) */

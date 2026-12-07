@@ -17,7 +17,7 @@
 
 export type EvalFn = (scope: Record<string, number>) => number;
 
-type Token =
+export type Token =
   | { t: "num"; v: number }
   | { t: "id"; v: string }
   | { t: "op"; v: string }
@@ -55,7 +55,7 @@ const CONSTANTS: Record<string, number> = {
 };
 
 /** 词法分析 */
-function tokenize(src: string): Token[] {
+export function tokenize(src: string): Token[] {
   const out: Token[] = [];
   let i = 0;
   while (i < src.length) {

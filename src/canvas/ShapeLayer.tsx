@@ -9,7 +9,7 @@ const reportedInk = new Set<string>();
 import { angleSpanDeg, drawRange } from "../model/angle";
 import { sampleFunctionInView, sampleParametric, samplePieces, samplePolar } from "../model/sampling";
 import { chainSegments, sampleImplicitInView } from "../model/implicit";
-import { regionPolygon } from "../model/region";
+import { renderRegion } from "./regionRender";
 import { getHandles, polygonPoints } from "../model/geometry";
 import { isVisible, sortForRender } from "../model/layers";
 import { imageUrls } from "../io/imageStore";
@@ -364,22 +364,8 @@ function renderShape(shape: Shape, v: Viewport, selected: boolean, baseWidth = 2
       return <path d={lines.map((l) => pathFromPoints(l, v)).join(" ")} fill="none" stroke={stroke} strokeWidth={sw}
         strokeDasharray={dashA} strokeLinecap="round" strokeLinejoin="round" />;
     }
-    case "region": {
-      // 填充：闭合折线（上边界正向 + 下边界反向 / 曲线 + 视口边界）
-      const { points } = regionPolygon(shape, v);
-      if (points.length < 3) return null;
-      return (
-        <path
-          d={pathFromPoints(points, v, true) + " Z"}
-          fill={stroke}
-          fillOpacity={shape.opacity ?? 0.18}
-          stroke={stroke}
-          strokeWidth={Math.max(1, sw / 2)}
-          strokeOpacity={0.5}
-          strokeLinejoin="round"
-        />
-      );
-    }
+    case "region":
+      return renderRegion(shape, v, stroke, sw);
     default:
       return null;
   }
@@ -434,7 +420,7 @@ const StaticLayer = memo(function StaticLayer({
   const step = gridLite ? baseStep * 4 : baseStep;
   const grid = gridLines(v, step);
   const selected = shapes.find((s) => s.id === highlightId);
-  const handles = selected ? getHandles(selected) : [];
+  const handles = selected ? getHandles(selected, shapes) : [];
   // 图片旋转后，控制点跟着图片一起转：整组套同一个 rotate，位置就永远贴着图片的角
   const center0 = selected ? shapeCenter(selected) : null;
   const handleRot = shapeRot(selected);

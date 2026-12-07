@@ -10,6 +10,7 @@ import {
   polygonArea,
   removeLabels,
   syncLabels,
+  withoutVertexLabels,
   valueText,
   verticesOf,
 } from "../src/model/labels";
@@ -49,7 +50,7 @@ test("新字母接着已有的往后排，不重排老字母", () => {
 test("字母用完一轮带下标", () => {
   assert.equal(letterAt(0), "A");
   assert.equal(letterAt(25), "Z");
-  assert.equal(letterAt(26), "A1");
+  assert.equal(letterAt(26), "A₁");
 });
 
 test("图形移动后字母跟着走", () => {
@@ -129,4 +130,57 @@ test("圆会自动标上圆心字母", () => {
   assert.equal(labels.length, 1);
   assert.equal(labels[0]!.text, "A");
   assert.equal(labels[0]!.anchor?.role, "vertex:0");
+});
+
+test("立体顶点之后的字母：正方体 A–H，棱上的点从 I 开始", () => {
+  assert.equal(letterAt(7), "H");
+  assert.equal(letterAt(8), "I");
+  assert.equal(letterAt(9), "J");
+});
+
+test("字母用完 26 个后用下标接着排", () => {
+  assert.equal(letterAt(0), "A");
+  assert.equal(letterAt(25), "Z");
+  assert.equal(letterAt(26), "A₁");
+  assert.equal(letterAt(27), "B₁");
+  assert.equal(letterAt(52), "A₂");
+});
+
+test("线段很多时字母不重复", () => {
+  const shapes: Shape[] = [];
+  for (let i = 0; i < 30; i += 1) {
+    shapes.push({ id: `s${i}`, type: "line", x1: i, y1: 0, x2: i + 1, y2: 0.2, color: "#000" });
+  }
+  const out = addVertexLabels(shapes);
+  const letters = out.filter((s) => s.type === "text" && s.anchor?.role.startsWith("vertex:")).map((s) => (s as { text: string }).text);
+  assert.equal(letters.length, 60);
+  assert.equal(new Set(letters).size, 60);
+});
+
+test("同一处挤了两个字母时会挪开", () => {
+  const a: Shape = { id: "a", type: "line", x1: 0, y1: 0, x2: 2, y2: 0, color: "#000" };
+  const b: Shape = { id: "b", type: "line", x1: 0, y1: 0, x2: 0, y2: 2, color: "#000" };
+  const out = addVertexLabels([a, b]);
+  const labels = out.filter((s) => s.type === "text") as { anchor?: { dx: number; dy: number } }[];
+  // 两条线段共用 (0,0)：两个字母相对该点的偏移不应完全相同
+  const offsets = labels.map((l) => `${(l.anchor?.dx ?? 0).toFixed(3)},${(l.anchor?.dy ?? 0).toFixed(3)}`);
+  assert.equal(offsets.length, 4);
+  assert.equal(new Set(offsets).size, offsets.length);
+});
+
+test("顶点多（正 24 边形）也会逐个标字母", () => {
+  const poly: Shape = { id: "g", type: "polygon", cx: 0, cy: 0, r: 2, sides: 24, rotation: 0, color: "#000" };
+  const out = addVertexLabels([poly]);
+  const letters = out.filter((s) => s.type === "text").map((s) => (s as { text: string }).text);
+  assert.equal(letters.length, 24);
+  assert.equal(new Set(letters).size, 24);
+});
+
+test("隐藏顶点字母只去掉字母，数值标签保留", () => {
+  const line: Shape = { id: "l", type: "line", x1: 0, y1: 0, x2: 4, y2: 0, color: "#000" };
+  let shapes = addVertexLabels([line]);
+  shapes = addValueLabel(shapes, line, "value:length");
+  const hidden = withoutVertexLabels(shapes);
+  assert.equal(hidden.filter((s) => s.type === "text").length, 1);
+  assert.equal((hidden.find((s) => s.type === "text") as { anchor?: { role: string } }).anchor?.role, "value:length");
 });

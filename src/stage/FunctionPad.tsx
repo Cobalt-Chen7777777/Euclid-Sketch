@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { compileExpr } from "../model/expr";
 import { isFormulaShape } from "../model/formula";
 import type { Shape } from "../model/types";
-import { CloseIcon, DeleteIcon } from "../icons";
+import { CloseIcon, DeleteIcon, ExpandIcon } from "../icons";
 import { PALETTE } from "../model/types";
 
 /** 函数键：显示 → 插入文本 */
@@ -219,6 +219,8 @@ export function FunctionPad(props: Props) {
   const [xValue, setXValue] = useState("1");
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  /** 算式模式最近几次计算：点一下能放回输入框 */
+  const [history, setHistory] = useState<{ expr: string; value: string }[]>([]);
 
   /** 点结果复制数值：算式长的时候，抄结果比手抄整行方便 */
   const copyResult = () => {
@@ -253,6 +255,11 @@ export function FunctionPad(props: Props) {
       // 短算式连式子一起显示（2+3×4 = 14），长算式只显示结果，免得一屏都是字
       const head = expr.trim().length <= 32 ? `${expr.trim()} = ` : "= ";
       setResult({ ok: Number.isFinite(value), text: Number.isFinite(value) ? `${head}${shown}` : "无法计算" });
+      if (Number.isFinite(value)) {
+        const item = { expr: expr.trim(), value: shown };
+        // 同一个算式只留最近一次，最多留 6 条
+        setHistory((prev) => [item, ...prev.filter((h) => h.expr !== item.expr)].slice(0, 6));
+      }
     } catch {
       setResult({ ok: false, text: "算式有误" });
     }
@@ -323,9 +330,9 @@ export function FunctionPad(props: Props) {
             <button className={mode === "calc" ? "on" : ""} onClick={() => setMode("calc")}>算式</button>
           </div>
           <button type="button" className="fnpad-quick-btn" onPointerDown={(e) => e.stopPropagation()} onClick={() => setCompact((v) => !v)} aria-label="切换面板大小" title="放大 / 缩小面板">
-            ⤢
+            <ExpandIcon size={15} />
           </button>
-          <button type="button" className="fnpad-quick-btn" onPointerDown={(e) => e.stopPropagation()} onClick={() => setExpr(expr.slice(0, -1))} aria-label="退格">
+          <button type="button" className="fnpad-quick-btn" onPointerDown={(e) => e.stopPropagation()} onClick={() => setExpr(expr.slice(0, -1))} aria-label="退格" title="删掉最后一个字符">
             <DeleteIcon size={16} />
           </button>
           <button type="button" className="drawer-close" onPointerDown={(e) => e.stopPropagation()} onClick={onClose} aria-label="收起函数面板">
@@ -358,25 +365,28 @@ export function FunctionPad(props: Props) {
             ))}
           </div>
         </div>
-      ) : (
+      ) : mode === "calc" && history.length > 0 ? null : (
         <p className="fnpad-empty">
           {mode === "calc" ? (
             <>
-              算式：2+3×4 · sin(30°) · 2^10 · √2 · log(8, 2) · 1/(2+3)
-              <br />按 = 求值；点下面的结果可以复制
+              算式：2+3×4 · sin(30°) · 2^10 · √2 · log(8, 2)
+              <br />按 = 求值；点结果可复制
             </>
           ) : (
-            <>
-              函数：sin(x)+x/2 · 方程：x^2+y^2=1、xy=1 · 参数方程：x=cos(t),y=sin(t) · 极坐标：r=1+cos(t)
-              <br />三角函数用弧度，写角度加 °（如 tan60°）
-            </>
+            <span className="fnpad-hints">
+              <span className="fnpad-hint-row"><b>函数</b><code>sin(x)+x/2</code></span>
+              <span className="fnpad-hint-row"><b>方程</b><code>x^2+y^2=1</code>、<code>xy=1</code></span>
+              <span className="fnpad-hint-row"><b>参数方程</b><code>x=cos(t), y=sin(t)</code></span>
+              <span className="fnpad-hint-row"><b>极坐标</b><code>r=1+cos(t)</code></span>
+              <span className="fnpad-hint-row"><b>角度</b>用弧度；写 ° 转角度（如 <code>tan60°</code>）</span>
+            </span>
           )}
         </p>
       )}
 
       {/* 公式输入：整行铺开、随内容长高（最多 5 行后内部滚动），长公式能看全也能拖 */}
       <div className="fnbar fnbar-input">
-        <span className="fnbar-label">f(x)</span>
+        <span className="fnbar-label">{mode === "calc" ? "算式" : "f(x)"}</span>
         <textarea
           ref={inputRef}
           className="fnbar-field"
@@ -398,7 +408,7 @@ export function FunctionPad(props: Props) {
               draw();
             }
           }}
-          placeholder="sin(x)+x/2 或 xy=1"
+          placeholder={mode === "calc" ? "2+3×4 或 sin(30°)" : "sin(x)+x/2 或 xy=1"}
           inputMode="text"
           autoComplete="off"
           autoCorrect="off"
@@ -409,7 +419,8 @@ export function FunctionPad(props: Props) {
         />
       </div>
 
-      {/* 区间与颜色：画之前就能定这条曲线的范围和颜色 */}
+      {/* 区间与颜色：只对画曲线有意义，算式模式不显示 */}
+      {mode === "fn" ? (
       <div className="fnbar fnbar-range">
         <span className="fnbar-label">区间</span>
         <input
@@ -438,6 +449,7 @@ export function FunctionPad(props: Props) {
           ))}
         </div>
       </div>
+      ) : null}
 
       {/* 操作行：整排靠右——左边留白，x 代入值 / 求值 / 绘制依次排到右端 */}
       <div className="fnbar fnbar-actions">
@@ -478,6 +490,22 @@ export function FunctionPad(props: Props) {
         </span>
         {copied ? <span className="fnbar-copied">已复制</span> : null}
       </button>
+
+      {mode === "calc" && history.length > 0 ? (
+        <div className="fnpad-hist" aria-label="最近的计算">
+          {history.map((h) => (
+            <button
+              key={h.expr}
+              type="button"
+              className="fnpad-hist-item"
+              onClick={() => setExpr(h.expr)}
+              title="点一下放回输入框"
+            >
+              <span className="fnpad-hist-expr">{h.expr}</span><b>= {h.value}</b>
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {message ? <p className="error fnpad-error">{message}</p> : null}
 

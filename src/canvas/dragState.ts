@@ -9,4 +9,5 @@ export type DragState =
   | { kind: "curve"; points: Point2[]; tangents: (Point2 | undefined)[] }
   | { kind: "angleArm2"; v: Point2; arm1: Point2; current: Point2 }
   | { kind: "erase" }
-  | { kind: "moveSel"; last: Point2; ids: string[] };
+  | { kind: "moveSel"; last: Point2; ids: string[] }
+  | { kind: "inverse"; id: string };

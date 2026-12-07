@@ -4,22 +4,22 @@
  * 放的是「画画时会调的东西」——图元类型、笔宽、颜色、公式、图形列表。
  * 导入导出、写入批注这类低频操作放在设置页，避免挤占画布。
  */
-import { type PrimitiveType, type Shape } from "../model/types";
+import { type FunctionShape, type PrimitiveType, type Shape } from "../model/types";
+import type { ConstructKind, ConstructParams } from "../model/construct";
 import type { CanvasBg } from "../settings/model";
 import { PALETTE } from "../model/types";
-import { anchorOf, anchorPatch, arcAngleDeg, arcAnglePatch, arcRadiusPatch, circleRadiusPatch, ellipseRadiiPatch, lineLength, lineLengthPatch, polygonRadiusPatch, polygonSidesPatch, rectSizePatch } from "../model/paramEdits";
 import { layerName } from "../model/layers";
-import { polygonToIrregular } from "../model/poly";
 import { ParamInput } from "./ParamInput";
-import { AngleParams } from "./AngleParams";
+import { ShapeParams } from "./ShapeParams";
+import { TransformSection } from "./TransformSection";
+import type { TransformOp } from "../model/transforms";
 import { AngleDial } from "./AngleDial";
-import { PolyParams } from "./PolyParams";
-import { RotateDial } from "./RotateDial";
 import { AngleUnitSection, DomainSection } from "./DomainSection";
+import { CurveSection } from "./CurveSection"; import { ConstructSection } from "./ConstructSection";
 import { LabelSection } from "./LabelSection";
 import { ShapeColorSection } from "./ShapeColorSection";
 import { popoverStyle } from "./popoverStyle";
-import { CloseIcon, FitIcon, MinusIcon, PlusIcon, RotateCcwIcon, RotateCwIcon } from "../icons";
+import { CloseIcon, ExportIcon, FitIcon, GridIcon, MinusIcon, PlusIcon, RotateCcwIcon, RotateCwIcon, ShapesIcon, SigmaIcon } from "../icons";
 
 /** 图形类型的中文名（按钮上写「创建圆」这种） */
 const PLACE_LABEL: Record<string, string> = {
@@ -51,6 +51,15 @@ interface Props {
   onToggleLabel: (shapeId: string, role: string) => void;
   /** 给曲线上取的点画切线 */
   onTangent: (pointId: string) => void;
+  /** 给选中的显函数画导函数 / 算定积分 */
+  onDerivative: (shape: FunctionShape) => void;
+  onIntegral: (shape: FunctionShape) => void;
+  /** 进入某种构造（随后到画布上点父图形） */
+  onStartConstruct: (kind: ConstructKind, params?: ConstructParams) => void;
+  /** 给选中图形作变换像 */
+  onTransform: (shape: Shape, op: TransformOp, k?: number) => void;
+  /** 导出 TikZ 代码到剪贴板 */
+  onCopyTikz: () => void;
   /** 图层 */
   layers: { rows: { id: number; count: number; hidden: boolean; locked: boolean }[]; addLayer: () => void; toggleHidden: (id: number) => void; toggleLocked: (id: number) => void; moveSelected: (ids: string[], layer: number) => void; };
   currentLayer: number;
@@ -138,7 +147,7 @@ export function OptionsDrawer(props: Props) {
     onClose, canvasBg, onCanvasBg,
     tool, placeType, placeSides, onPlaceSides, createSize, onCreateSize, penWidth, onPenWidth,
     color, onColor,
-    shapes, selectedId, onUpdateShape, onToggleLabel, onTangent, layers, currentLayer, onSelectLayer, selectionIds, onResizeImage, onFitImage, onNormalizeImage,
+    shapes, selectedId, onUpdateShape, onToggleLabel, onTangent, onDerivative, onIntegral, onStartConstruct, onTransform, onCopyTikz, layers, currentLayer, onSelectLayer, selectionIds, onResizeImage, onFitImage, onNormalizeImage,
     dashStyle, onDashStyle, onExportPng, onCopyPng, onImportImageFile, onInsertClipboard, imageInsertScale, onImageInsertScale,
     onQuickCreate, anchor = null,
   } = props;
@@ -182,6 +191,8 @@ export function OptionsDrawer(props: Props) {
       </div>
 
       <div className="drawer-body">
+        <p className="drawer-group"><GridIcon size={12} />画布</p>
+
         {/* 画布背景：空白纸 or 坐标系 */}
         <section className="drawer-sec">
           <h3>画布背景</h3>
@@ -214,190 +225,19 @@ export function OptionsDrawer(props: Props) {
         </section>
         ) : null}
 
-        {/* 几何参数：选中线段 / 圆 / 圆弧 / 角度 / 点时可精确输入 */}
-        {selectedShape && (["line", "circle", "arc", "angle", "point", "ellipse", "rect", "polygon", "poly", "text"] as string[]).includes(selectedShape.type) ? (
-          <section className="drawer-sec">
-            <h3>几何参数</h3>
-            {(() => {
-              const a = anchorOf(selectedShape);
-              if (!a) return null;
-              return (
-                <>
-                  <label className="param-row">
-                    <span>位置 x</span>
-                    <ParamInput value={Math.round(a.x * 100) / 100} step="0.5" positive={false}
-                      onCommit={(vv) => onUpdateShape(selectedShape.id, (s) => anchorPatch(s, "x", vv))} />
-                    <span className="param-unit">格</span>
-                  </label>
-                  <label className="param-row">
-                    <span>位置 y</span>
-                    <ParamInput value={Math.round(a.y * 100) / 100} step="0.5" positive={false}
-                      onCommit={(vv) => onUpdateShape(selectedShape.id, (s) => anchorPatch(s, "y", vv))} />
-                    <span className="param-unit">格</span>
-                  </label>
-                </>
-              );
-            })()}
-            {selectedShape.type === "point" ? (
-              <>
-                <label className="param-row">
-                  <span>x</span>
-                  <ParamInput
-                    value={selectedShape.x}
-                    step="0.5"
-                    positive={false}
-                    onCommit={(v) => onUpdateShape(selectedShape.id, (s) =>
-                      s.type === "point" ? { ...s, x: v } : s)}
-                  />
-                  <span className="param-unit">格</span>
-                </label>
-                <label className="param-row">
-                  <span>y</span>
-                  <ParamInput
-                    value={selectedShape.y}
-                    step="0.5"
-                    positive={false}
-                    onCommit={(v) => onUpdateShape(selectedShape.id, (s) =>
-                      s.type === "point" ? { ...s, y: v } : s)}
-                  />
-                  <span className="param-unit">格</span>
-                </label>
-              </>
-            ) : selectedShape.type === "line" ? (
-              <>
-              <label className="param-row">
-                <span>长度</span>
-                <ParamInput
-                  value={lineLength(selectedShape)}
-                  step="0.5"
-                  onCommit={(len) => onUpdateShape(selectedShape.id, (s) =>
-                    s.type === "line" ? { ...s, ...lineLengthPatch(s, len) } : s)}
-                />
-                <span className="param-unit">格</span>
-              </label>
-              <RotateDial shape={selectedShape} onUpdateShape={onUpdateShape} />
-              </>
-            ) : selectedShape.type === "circle" ? (
-              <label className="param-row">
-                <span>半径</span>
-                <ParamInput
-                  value={selectedShape.r}
-                  step="0.5"
-                  onCommit={(r) => onUpdateShape(selectedShape.id, (s) =>
-                    s.type === "circle" ? { ...s, ...circleRadiusPatch(r) } : s)}
-                />
-                <span className="param-unit">格</span>
-              </label>
-            ) : selectedShape.type === "angle" ? (
-              <AngleParams shape={selectedShape} onUpdateShape={onUpdateShape} />
-            ) : selectedShape.type === "ellipse" ? (
-              <>
-                <label className="param-row">
-                  <span>横轴 a</span>
-                  <ParamInput value={selectedShape.rx} step="0.5"
-                    onCommit={(v) => onUpdateShape(selectedShape.id, (s2) => s2.type === "ellipse" ? { ...s2, ...ellipseRadiiPatch(v, s2.ry) } : s2)} />
-                  <span className="param-unit">格</span>
-                </label>
-                <label className="param-row">
-                  <span>纵轴 b</span>
-                  <ParamInput value={selectedShape.ry} step="0.5"
-                    onCommit={(v) => onUpdateShape(selectedShape.id, (s2) => s2.type === "ellipse" ? { ...s2, ...ellipseRadiiPatch(s2.rx, v) } : s2)} />
-                  <span className="param-unit">格</span>
-                </label>
-                <RotateDial shape={selectedShape} onUpdateShape={onUpdateShape} />
-              </>
-            ) : selectedShape.type === "rect" ? (
-              <>
-                <label className="param-row">
-                  <span>宽</span>
-                  <ParamInput value={Math.abs(selectedShape.x2 - selectedShape.x1)} step="0.5"
-                    onCommit={(v) => onUpdateShape(selectedShape.id, (s2) => s2.type === "rect" ? { ...s2, ...rectSizePatch(s2, v, Math.abs(s2.y2 - s2.y1)) } : s2)} />
-                  <span className="param-unit">格</span>
-                </label>
-                <label className="param-row">
-                  <span>高</span>
-                  <ParamInput value={Math.abs(selectedShape.y2 - selectedShape.y1)} step="0.5"
-                    onCommit={(v) => onUpdateShape(selectedShape.id, (s2) => s2.type === "rect" ? { ...s2, ...rectSizePatch(s2, Math.abs(s2.x2 - s2.x1), v) } : s2)} />
-                  <span className="param-unit">格</span>
-                </label>
-                <RotateDial shape={selectedShape} onUpdateShape={onUpdateShape} />
-              </>
-            ) : selectedShape.type === "polygon" ? (
-              <>
-                <label className="drawer-row">
-                  <span>边数</span>
-                  <input
-                    type="range" min={3} max={24} step={1} value={selectedShape.sides}
-                    onChange={(e) => onUpdateShape(selectedShape.id, (s2) =>
-                      s2.type === "polygon" ? { ...s2, ...polygonSidesPatch(Number(e.target.value)) } : s2)}
-                  />
-                  <output>{selectedShape.sides}</output>
-                </label>
-                <label className="param-row">
-                  <span>半径</span>
-                  <ParamInput value={selectedShape.r} step="0.5"
-                    onCommit={(v) => onUpdateShape(selectedShape.id, (s2) => s2.type === "polygon" ? { ...s2, ...polygonRadiusPatch(v) } : s2)} />
-                  <span className="param-unit">格</span>
-                </label>
-                <div className="dial-row">
-                  <AngleDial
-                    deg={((Math.round((selectedShape.rotation * 180) / Math.PI) % 360) + 360) % 360}
-                    onChange={(d) => onUpdateShape(selectedShape.id, (s2) =>
-                      s2.type === "polygon" ? { ...s2, rotation: (d * Math.PI) / 180 } : s2)}
-                    label="多边形旋转角度"
-                  />
-                  <span className="drawer-hint">拖动旋钮自由旋转</span>
-                  <output>{((Math.round((selectedShape.rotation * 180) / Math.PI) % 360) + 360) % 360}°</output>
-                </div>
-                <div className="chips">
-                  <button
-                    type="button"
-                    className="chip"
-                    title="转成每个顶点都能拖、每条边都能单独给长度的多边形"
-                    onClick={() => onUpdateShape(selectedShape.id, (s2) => (s2.type === "polygon" ? polygonToIrregular(s2) : s2))}
-                  >边长可调</button>
-                </div>
-              </>
-            ) : selectedShape.type === "poly" && selectedShape.kind === "irregular" ? (
-              <PolyParams shape={selectedShape} onUpdateShape={onUpdateShape} />
-            ) : selectedShape.type === "arc" ? (
-              <>
-                <label className="param-row">
-                  <span>半径</span>
-                  <ParamInput
-                    value={selectedShape.r}
-                    step="0.5"
-                    onCommit={(r) => onUpdateShape(selectedShape.id, (s) =>
-                      s.type === "arc" ? { ...s, ...arcRadiusPatch(r) } : s)}
-                  />
-                  <span className="param-unit">格</span>
-                </label>
-                <label className="param-row">
-                  <span>起始</span>
-                  <ParamInput
-                    value={arcAngleDeg(selectedShape.startAngle)}
-                    step="5"
-                    onCommit={(deg) => onUpdateShape(selectedShape.id, (s) =>
-                      s.type === "arc" ? { ...s, ...arcAnglePatch("startAngle", deg) } : s)}
-                  />
-                  <span className="param-unit">°</span>
-                </label>
-                <label className="param-row">
-                  <span>终止</span>
-                  <ParamInput
-                    value={arcAngleDeg(selectedShape.endAngle)}
-                    step="5"
-                    onCommit={(deg) => onUpdateShape(selectedShape.id, (s) =>
-                      s.type === "arc" ? { ...s, ...arcAnglePatch("endAngle", deg) } : s)}
-                  />
-                  <span className="param-unit">°</span>
-                </label>
-                <RotateDial shape={selectedShape} onUpdateShape={onUpdateShape} />
-              </>
-            ) : null}
-            <p className="drawer-hint">数值以网格为单位；弧的起止角按 0–360° 输入，逆时针为正</p>
-          </section>
+        {/* 笔宽：只在画笔 / 曲线下显示 */}
+        {tool === "pen" || tool === "curve" ? (
+          <PenWidthSec penWidth={penWidth} onPenWidth={onPenWidth} />
         ) : null}
+
+        {/* 颜色 */}
+        <ColorSec color={color} onColor={onColor} />
+
+
+        {selectedShape ? <p className="drawer-group"><ShapesIcon size={12} />选中的图形</p> : null}
+        <ShapeParams shape={selectedShape} onUpdateShape={onUpdateShape} shapes={shapes} />
+
+        <TransformSection shape={selectedShape} onTransform={onTransform} />
 
         {/* 图片调整：选中图片时显示（等比缩放 + 文件导入备用入口） */}
         {selectedShape?.type === "image" ? (
@@ -438,6 +278,22 @@ export function OptionsDrawer(props: Props) {
             <button type="button" className="chip export-chip" onClick={onImportImageFile}>从文件导入图片</button>
           </section>
         ) : null}
+
+        {/* 选中图形的颜色（与「新图形用色」分开） */}
+        <ShapeColorSection shape={selectedShape} onUpdateShape={onUpdateShape} />
+
+        {/* 标注：数值标签与文字角度 */}
+        <LabelSection shape={selectedShape} shapes={shapes} onUpdateShape={onUpdateShape}
+          onToggleLabel={onToggleLabel} onTangent={onTangent} />
+
+        <p className="drawer-group"><SigmaIcon size={12} />曲线与构造</p>
+
+        {/* 定义域与角度单位：只对曲线显示 */}
+        <DomainSection shape={selectedShape} onUpdateShape={onUpdateShape} />
+        <CurveSection shape={selectedShape} onDerivative={onDerivative} onIntegral={onIntegral} /><ConstructSection onStart={onStartConstruct} />
+        <AngleUnitSection shape={selectedShape} onUpdateShape={onUpdateShape} />
+
+        <p className="drawer-group"><PlusIcon size={12} />新建</p>
 
         {/* 按参数创建：把当前图形的参数直接列出来，改完点一次「创建」就行 */}
         {["place", "select", "angle"].includes(tool) && !selectedShape ? (
@@ -518,24 +374,7 @@ export function OptionsDrawer(props: Props) {
           </section>
         ) : null}
 
-        {/* 笔宽：只在画笔 / 曲线下显示 */}
-        {tool === "pen" || tool === "curve" ? (
-          <PenWidthSec penWidth={penWidth} onPenWidth={onPenWidth} />
-        ) : null}
-
-        {/* 颜色 */}
-        <ColorSec color={color} onColor={onColor} />
-
-        {/* 定义域与角度单位：只对曲线显示 */}
-        <DomainSection shape={selectedShape} onUpdateShape={onUpdateShape} />
-        <AngleUnitSection shape={selectedShape} onUpdateShape={onUpdateShape} />
-
-        {/* 选中图形的颜色（与「新图形用色」分开） */}
-        <ShapeColorSection shape={selectedShape} onUpdateShape={onUpdateShape} />
-
-        {/* 标注：数值标签与文字角度 */}
-        <LabelSection shape={selectedShape} shapes={shapes} onUpdateShape={onUpdateShape}
-          onToggleLabel={onToggleLabel} onTangent={onTangent} />
+        <p className="drawer-group"><ExportIcon size={12} />图层与导出</p>
 
         {/* 图层：切换当前绘制层 / 整层隐藏锁定 / 选中项移层 */}
         <section className="drawer-sec">
@@ -571,6 +410,7 @@ export function OptionsDrawer(props: Props) {
         <section className="drawer-sec">
           <h3>导出</h3>
           <button type="button" className="chip export-chip" onClick={onExportPng}>导出 PNG 图片（2×）</button>
+          <button type="button" className="chip export-chip" onClick={onCopyTikz}>复制 TikZ 代码</button>
           <button type="button" className="chip export-chip" onClick={onCopyPng}>复制草图图片</button>
           <button type="button" className="chip export-chip" onClick={onImportImageFile}>从文件导入图片</button>
           <button type="button" className="chip export-chip" onClick={onInsertClipboard}>从剪贴板插入</button>
@@ -584,6 +424,7 @@ export function OptionsDrawer(props: Props) {
           </div>
           <p className="drawer-hint">「复制草图图片」后可直接在 MN 卡片批注/子卡里长按粘贴；导出含全部图形；卡片图请用左侧「插入卡片图」</p>
         </section>
+
       </div>
     </aside>
   );

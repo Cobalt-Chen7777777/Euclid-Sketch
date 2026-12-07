@@ -4,8 +4,11 @@
  */
 import { useCallback } from "react";
 
-import { intersections, slopeAt, slopeText, tangentLine } from "./model/curveTools";
+import { findExtrema, findZeros, intersections, slopeAt, slopeText, tangentLine } from "./model/curveTools";
 import { useFillBetween } from "./useFillBetween";
+import { useFunctionActions } from "./useFunctionActions";
+import { makeHolesRegion } from "./model/region";
+import { isAreaShape } from "./model/outline";
 import { addValueLabel } from "./model/labels";
 import type { FunctionShape, LineShape, PointShape, Shape } from "./model/types";
 import { newId } from "./model/types";
@@ -77,6 +80,63 @@ export function useIntersections(
   }, [shapes, selection, setShapes, color, onToast]);
 }
 
+/** 选中的曲线落零点 / 极值点：都是普通点 + 坐标标签，可以拖动、删除、导出 */
+export function useCurveMarks(
+  shapes: Shape[],
+  selection: string[],
+  setShapes: React.Dispatch<React.SetStateAction<Shape[]>>,
+  color: string,
+  onToast: (msg: string) => void,
+): { zeros: () => void; extrema: () => void } {
+  const selectedCurve = useCallback((): FunctionShape | null => {
+    const picked = new Set(selection);
+    return shapes.find((s): s is FunctionShape => s.type === "function" && picked.has(s.id)) ?? null;
+  }, [shapes, selection]);
+
+  const drop = useCallback((dots: PointShape[], message: string) => {
+    setShapes((prev) => {
+      let next = [...prev, ...dots];
+      for (const dot of dots) next = addValueLabel(next, dot, "value:coord");
+      return next;
+    });
+    onToast(message);
+  }, [setShapes, onToast]);
+
+  const zeros = useCallback(() => {
+    const curve = selectedCurve();
+    if (!curve) {
+      onToast("先框选一条函数曲线，再点「零点」");
+      return;
+    }
+    const xs = findZeros(curve);
+    if (xs.length === 0) {
+      onToast("这条曲线在它的定义域里没有零点");
+      return;
+    }
+    drop(xs.map((x, i) => ({
+      id: newId(`zero${i}`), type: "point", x, y: 0, color, on: curve.id,
+    })), `找到 ${xs.length} 个零点`);
+  }, [selectedCurve, drop, color, onToast]);
+
+  const extrema = useCallback(() => {
+    const curve = selectedCurve();
+    if (!curve) {
+      onToast("先框选一条函数曲线，再点「极值」");
+      return;
+    }
+    const list = findExtrema(curve);
+    if (list.length === 0) {
+      onToast("这条曲线在它的定义域里没有极值点");
+      return;
+    }
+    drop(list.map((e, i) => ({
+      id: newId(`${e.kind}${i}`), type: "point", x: e.x, y: e.y, color, on: curve.id,
+    })), `找到 ${list.length} 个极值点`);
+  }, [selectedCurve, drop, color, onToast]);
+
+  return { zeros, extrema };
+}
+
 /** 三个曲线动作打包：App 里只接一行，省得每加一个工具就多一行 */
 export function useCurveActions(
   shapes: Shape[],
@@ -85,9 +145,71 @@ export function useCurveActions(
   xRange: [number, number],
   color: string,
   onToast: (msg: string) => void,
-): { fillBetween: () => void; intersect: () => void; tangent: (pointId: string) => void } {
+): {
+  fillBetween: () => void;
+  intersect: () => void;
+  tangent: (pointId: string) => void;
+  zeros: () => void;
+  extrema: () => void;
+  onDerivative: (shape: FunctionShape) => void;
+  onIntegral: (shape: FunctionShape) => void;
+  /** 套索条上的圆锥曲线 / 轨迹按钮：按选中的图形决定显示哪几个 */
+  conicButtons: {
+    onEllipse?: (() => void) | undefined;
+    onHyperbola?: (() => void) | undefined;
+    onParabola?: (() => void) | undefined;
+    onLocus?: (() => void) | undefined;
+  };
+} {
   const fillBetween = useFillBetween(shapes, selection, setShapes, xRange, color, onToast);
   const intersect = useIntersections(shapes, selection, setShapes, color, onToast);
   const tangent = useAddTangent(shapes, setShapes, (xRange[1] - xRange[0]) / 6, onToast);
-  return { fillBetween, intersect, tangent };
+  const marks = useCurveMarks(shapes, selection, setShapes, color, onToast);
+  const fns = useFunctionActions(shapes, selection, setShapes, color, onToast);
+  const picked = shapes.filter((s) => selection.includes(s.id));
+  const pointCount = picked.filter((s) => s.type === "point").length;
+  const pickedPoints = picked.filter((s) => s.type === "point").length;
+  const lineCount = picked.filter((s) => s.type === "line" || s.type === "ray").length;
+  const makeLocus = () => {
+    const picked = selection.map((id) => shapes.find((s) => s.id === id)).filter((s): s is Shape => Boolean(s));
+    const driver = picked.find((s) => s.type === "point" && s.def?.kind === "pointOnShape");
+    const tracer = picked.find((s) => s.type === "point" && s !== driver);
+    if (!driver || !tracer) {
+      onToast("先选一个「线上点」当驱动点，再选要描轨迹的另一个点");
+      return;
+    }
+    const ink: Shape = {
+      id: newId("locus"),
+      type: "ink",
+      points: [],
+      color,
+      width: 2,
+      def: { kind: "locus", parents: [tracer.id, driver.id] },
+    };
+    setShapes((prev) => [...prev, ink]);
+    onToast("已作出轨迹：拖驱动点看描出的曲线");
+  };
+
+  const makeHoles = () => {
+    const picked = selection.map((id) => shapes.find((s) => s.id === id)).filter((s): s is Shape => Boolean(s));
+    const region = makeHolesRegion(picked, color);
+    if (!region) {
+      onToast("先选两个以上封闭图形（圆、椭圆、矩形、多边形）再做挖空填充");
+      return;
+    }
+    setShapes((prev) => [...prev, region]);
+    onToast("已作挖空填充：重叠的部分留白");
+  };
+
+  const conicButtons = {
+    onHoles: picked.filter(isAreaShape).length >= 2 ? makeHoles : undefined,
+    onLocus: pickedPoints >= 2 ? makeLocus : undefined,
+    onEllipse: pointCount === 3 ? () => fns.onConic("ellipse") : undefined,
+    onHyperbola: pointCount === 3 ? () => fns.onConic("hyperbola") : undefined,
+    onParabola: pointCount === 1 && lineCount === 1 ? () => fns.onConic("parabola") : undefined,
+  };
+  return {
+    fillBetween, intersect, tangent, zeros: marks.zeros, extrema: marks.extrema,
+    onDerivative: fns.onDerivative, onIntegral: fns.onIntegral, conicButtons,
+  };
 }

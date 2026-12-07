@@ -8,6 +8,8 @@
 import { useCallback, useState } from "react";
 
 import { copyImageToClipboard, dataUrlToBlob, renderExportDataUrl, type ExportBg } from "./export/image";
+import { encodeSketch } from "./io/sketchCodec";
+import type { Shape } from "./model/types";
 
 export interface PreviewState {
   src: string;
@@ -18,13 +20,17 @@ export function useCopySketch(
   tab: string,
   captureRef: React.RefObject<(() => string) | null>,
   svgRef: React.RefObject<SVGSVGElement | null>,
+  shapes: Shape[],
   onResult: (ok: boolean) => void,
   exportBg: ExportBg = "paper",
 ) {
   const [preview, setPreview] = useState<PreviewState | null>(null);
 
   const copy = useCallback(() => {
-    const dataUrlPromise = renderExportDataUrl(tab, captureRef.current, svgRef.current, exportBg).then((r) => r.dataUrl);
+    // 图里带一份图形数据：粘到别处再拿回来，还能接着改
+    const embed = encodeSketch(shapes);
+    const dataUrlPromise = renderExportDataUrl(tab, captureRef.current, svgRef.current, exportBg, embed)
+      .then((r) => r.dataUrl);
     void copyImageToClipboard(dataUrlPromise.then(dataUrlToBlob)).then(async (res) => {
       if (res.ok) {
         onResult(true);
@@ -37,7 +43,7 @@ export function useCopySketch(
         setPreview(null);
       }
     });
-  }, [tab, captureRef, svgRef, onResult, exportBg]);
+  }, [tab, captureRef, svgRef, shapes, onResult, exportBg]);
 
   return { preview, copy, closePreview: () => setPreview(null) };
 }

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  findExtrema,
+  findZeros,
   functionValue,
   inDomain,
   intersections,
@@ -78,4 +80,46 @@ test("分段函数：按所在段求值与求导", () => {
   assert.ok(inDomain(piecewise, -2));
   const m = slopeAt(piecewise, 2)!;
   assert.ok(Math.abs(m - 1) < 1e-3, String(m));
+});
+
+test("零点：x^2-4 在 ±2", () => {
+  const xs = findZeros(fn("x^2-4", { xRange: [-5, 5] })).sort((a, b) => a - b);
+  assert.equal(xs.length, 2);
+  assert.ok(Math.abs(xs[0]! + 2) < 1e-6, String(xs[0]));
+  assert.ok(Math.abs(xs[1]! - 2) < 1e-6, String(xs[1]));
+});
+
+test("零点：sin(x) 在一个周期里只有 0 和 π", () => {
+  const xs = findZeros(fn("sin(x)", { xRange: [0.1, 3.5] }));
+  assert.equal(xs.length, 1);
+  assert.ok(Math.abs(xs[0]! - Math.PI) < 1e-6, String(xs[0]));
+});
+
+test("零点：垂直渐近线不会被当成零点", () => {
+  assert.deepEqual(findZeros(fn("1/x", { xRange: [-2, 2] })), []);
+});
+
+test("零点：只在自己的定义域里找", () => {
+  const xs = findZeros(fn("x^2-4", { xRange: [-5, 5], domain: [0, 5] }));
+  assert.equal(xs.length, 1);
+  assert.ok(Math.abs(xs[0]! - 2) < 1e-6);
+});
+
+test("极值：x^2-4 在 0 处取极小 -4", () => {
+  const list = findExtrema(fn("x^2-4", { xRange: [-5, 5] }));
+  assert.equal(list.length, 1);
+  assert.equal(list[0]!.kind, "min");
+  assert.ok(Math.abs(list[0]!.x) < 1e-3, String(list[0]!.x));
+  assert.ok(Math.abs(list[0]!.y + 4) < 1e-3, String(list[0]!.y));
+});
+
+test("极值：-x^2 在 0 处取极大 0", () => {
+  const list = findExtrema(fn("-x^2", { xRange: [-3, 3] }));
+  assert.equal(list.length, 1);
+  assert.equal(list[0]!.kind, "max");
+  assert.ok(Math.abs(list[0]!.x) < 1e-3);
+});
+
+test("极值：一次函数没有极值", () => {
+  assert.deepEqual(findExtrema(fn("2x+1")), []);
 });

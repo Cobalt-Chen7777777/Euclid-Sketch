@@ -7,9 +7,57 @@ import type {
   PolygonShape, PrimitiveType, RayShape, RectShape, Shape,
 } from "./types";
 import { createPoly, isPolyKind } from "./poly";
+import { addValueLabel, verticesOf } from "./labels";
+import type { ShapeDef } from "./def";
 import { newId } from "./types";
 
 const DEFAULT_R = 2;
+
+/** 会补「关键点」的图形类型（圆单独处理：圆心 + 半径标签） */
+const KEY_POINT_TYPES = new Set(["line", "ray", "rect", "polygon", "poly", "arc"]);
+/** 一个跟着图形走的关键点 */
+function makeKeyPoint(
+  host: Shape,
+  x: number,
+  y: number,
+  def: ShapeDef,
+  layerPatch: { layer?: number },
+): Shape {
+  return {
+    id: newId(def.kind === "center" ? "center" : "vertex"),
+    type: "point",
+    x,
+    y,
+    color: (host as { color?: string }).color ?? "#000",
+    labeled: true,
+    def,
+    ...layerPatch,
+  };
+}
+
+/**
+ * 落地时一并给出的关键点：圆心、线段与箭头两端、矩形四角、多边形顶点、圆弧的圆心与两端。
+ * 这些点带 def（跟着图形走），所以能被后续构造引用（中点、垂足、过三点的圆……）；
+ * 它们自己不再标字母——那个位置的字母由图形本身标。
+ */
+export function withKeyPoints(shape: Shape, layer?: number, include = true): Shape[] {
+  const layerPatch = layer === undefined ? {} : { layer };
+  const base: Shape = { ...shape, ...layerPatch };
+  if (!include) return [base];
+  if (shape.type === "circle") {
+    const center = makeKeyPoint(shape, shape.cx, shape.cy, { kind: "center", parents: [shape.id] }, layerPatch);
+    return addValueLabel([base, center], base, "value:radius");
+  }
+  if (!KEY_POINT_TYPES.has(shape.type)) return [base];
+  const pts = verticesOf(shape);
+  if (pts.length === 0) return [base];
+  return [
+    base,
+    ...pts.map((p, i) => makeKeyPoint(shape, p.x, p.y, {
+      kind: "shapeVertex", parents: [shape.id], params: { index: i },
+    }, layerPatch)),
+  ];
+}
 
 /** 在指定世界坐标创建一个默认大小的图元 */
 export function createPrimitive(
