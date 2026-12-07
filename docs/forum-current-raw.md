@@ -87,7 +87,7 @@ https://github.com/Cobalt-Chen7777777/Euclid-Sketch
 - 两条独立的作图记录：手画笔迹（`ink`）与参数化图形彼此独立，「清除全部函数」不会删掉手画的图元
 - **画布跨会话保留**：关掉面板、切到别的卡片再回来，画布还在（本版起自动保存到本机）
 
-![画布](upload://sCRSAgnuovMsRgRo73zMkgt9CBW.png)
+![画布总览](https://bbs.marginnote.com.cn/uploads/short-url/mZgiCfHH4b30aJBYDgelDPhnHDT.png)
 
 ### 函数与计算器
 
@@ -109,7 +109,7 @@ https://github.com/Cobalt-Chen7777777/Euclid-Sketch
 - **套索**：框选后可复制 / 剪切 / 粘贴 / 删除，粘贴自动错位；框住多个图形可直接整组拖动
 - **网格吸附**：拖动点、圆心、端点时除吸附已有点外，也会吸附到网格交点（设置可关）
 
-![旋转与角度旋钮](upload://t1aP5hFr9jPxxT4aPaKRkPDpHaL.png)
+![构造作图：拖父图形，结果跟着动](https://bbs.marginnote.com.cn/uploads/short-url/nxZVtuc3qAaMPOXFLac1zpSSO3K.png)
 
 ### 曲线（钢笔式）
 
@@ -159,6 +159,8 @@ https://github.com/Cobalt-Chen7777777/Euclid-Sketch
 - **主题适配**：面、棱线、网格、坐标轴都按深浅主题取色；网格 / 坐标轴 / 棱线可在设置里单独关掉
 - 单指旋转、双指缩放、一键复位视角；3D 视图按 2 倍像素导出 PNG
 
+![立体：过三点截面与空间点](https://bbs.marginnote.com.cn/uploads/short-url/dH6LatxZNGj4xMF92ESuTyrhFNT.png)
+
 ### 图片与卡片
 
 - **插入卡片图**：把当前目标卡渲染成图放进画布，直接在题目图上作辅助线
@@ -207,7 +209,7 @@ https://github.com/Cobalt-Chen7777777/Euclid-Sketch
 - 工具栏可停靠左 / 右（竖排）或上 / 下（横排，超宽自动换行）
 - 切到后台再回来，面板尺寸会自动校正回目标值，不会停在错误的小窗
 
-![计算器浮窗](upload://gVfKEgck3VYlQzI0QnFQAap1UCn.png)
+![计算器](https://bbs.marginnote.com.cn/uploads/short-url/uxQkYOorEMXTbTJgPUl3nVF2z0D.png)
 - 深色模式默认跟随 MN 的白天/夜间，也可手动锁定浅色 / 深色
 
 ## 常见问题
