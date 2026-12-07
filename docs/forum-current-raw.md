@@ -169,8 +169,6 @@ https://github.com/Cobalt-Chen7777777/Euclid-Sketch
 - 尺寸按画布同一套比例换算：坐标单位、线宽、点半径、标签字号一一对应，编译出来和屏幕上一致
 - 线段、圆、椭圆、圆弧、矩形、多边形用 TikZ 原语，函数曲线采样成折线，区域填充用 `\fill`（多轮廓按 `even odd rule` 挖空）
 - 图片与立体模型不参与导出，复制时会提示哪些没导出
-
-![画布上的图与复制得到的 TikZ 代码](https://bbs.marginnote.com.cn/uploads/short-url/me6eSc9heQLuWJBEeI9Aneb4Tpx.png)
 ### 图片与卡片
 
 - **插入卡片图**：把当前目标卡渲染成图放进画布，直接在题目图上作辅助线
