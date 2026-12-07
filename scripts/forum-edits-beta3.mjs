@@ -38,30 +38,18 @@ const THANKS = `## 致谢
 
 `;
 
+const OLD_VERSION_LINE = "> 当前版本：**0.4.0-beta.1**（2026-12-06，测试版）";
+const OLD_NEW_BLOCK = "**0.4.0-beta.1 新增**（相对 0.3.0 正式版）：";
+const OLD_RECORD_HEAD = "## 更新记录\n\n";
+const OLD_DOWNLOAD = `主推版本（0.4.0-beta.1）：\n\n- [Euclid Sketch-0.4.0-beta.1.mntemplate](https://github.com/Cobalt-Chen7777777/Euclid-Sketch/releases/download/v0.4.0-beta.1/Euclid.Sketch-0.4.0-beta.1.mntemplate)\n- [Euclid Sketch-0.4.0-beta.1.mnaddon](https://github.com/Cobalt-Chen7777777/Euclid-Sketch/releases/download/v0.4.0-beta.1/Euclid.Sketch-0.4.0-beta.1.mnaddon)\n`;
+const NEW_DOWNLOAD = `主推版本（0.4.0-beta.3）：\n\n- [Euclid Sketch-0.4.0-beta.3.mntemplate](https://github.com/Cobalt-Chen7777777/Euclid-Sketch/releases/download/v0.4.0-beta.3/Euclid.Sketch-0.4.0-beta.3-noai.mntemplate)\n- [Euclid Sketch-0.4.0-beta.3.mnaddon](https://github.com/Cobalt-Chen7777777/Euclid-Sketch/releases/download/v0.4.0-beta.3/Euclid.Sketch-0.4.0-beta.3-noai.mnaddon)\n`;
+const OLD_TAIL = "本项目 MIT 开源，源码与更新日志：";
+
+// 每处：[名称, 原文锚点（字符串，只替换第一处）, 替换内容]
 export const EDITS = [
-  [
-    "版本行",
-    /> 当前版本：\*\*0\.4\.0-beta\.1\*\*（2026-12-06，测试版）\n/,
-    "> 当前版本：**0.4.0-beta.3**（2026-12-07，测试版）\n",
-  ],
-  [
-    "本版新增段",
-    /\*\*0\.4\.0-beta\.1 新增\*\*（相对 0\.3\.0 正式版）：\n/,
-    `${NEW_FEATURES}**0.4.0-beta.1 新增**（相对 0.3.0 正式版）：\n`,
-  ],
-  [
-    "更新记录",
-    /## 更新记录\n\n/,
-    `## 更新记录\n\n${RECORD}`,
-  ],
-  [
-    "下载链接",
-    /主推版本（0\.4\.0-beta\.1）：\n\n- \[Euclid Sketch-0\.4\.0-beta\.1\.mntemplate\]\(https:\/\/github\.com\/Cobalt-Chen7777777\/Euclid-Sketch\/releases\/download\/v0\.4\.0-beta\.1\/Euclid\.Sketch-0\.4\.0-beta\.1\.mntemplate\)\n- \[Euclid Sketch-0\.4\.0-beta\.1\.mnaddon\]\(https:\/\/github\.com\/Cobalt-Chen7777777\/Euclid-Sketch\/releases\/download\/v0\.4\.0-beta\.1\/Euclid\.Sketch-0\.4\.0-beta\.1\.mnaddon\)\n/,
-    `主推版本（0.4.0-beta.3）：\n\n- [Euclid Sketch-0.4.0-beta.3.mntemplate](https://github.com/Cobalt-Chen7777777/Euclid-Sketch/releases/download/v0.4.0-beta.3/Euclid.Sketch-0.4.0-beta.3-noai.mntemplate)\n- [Euclid Sketch-0.4.0-beta.3.mnaddon](https://github.com/Cobalt-Chen7777777/Euclid-Sketch/releases/download/v0.4.0-beta.3/Euclid.Sketch-0.4.0-beta.3-noai.mnaddon)\n`,
-  ],
-  [
-    "致谢",
-    /本项目 MIT 开源，源码与更新日志：https:\/\/github\.com\/Cobalt-Chen7777777\/Euclid-Sketch/,
-    `${THANKS}本项目 MIT 开源，源码与更新日志：https://github.com/Cobalt-Chen7777777/Euclid-Sketch`,
-  ],
+  ["版本行", OLD_VERSION_LINE, "> 当前版本：**0.4.0-beta.3**（2026-12-07，测试版）"],
+  ["本版新增段", OLD_NEW_BLOCK, NEW_FEATURES + OLD_NEW_BLOCK],
+  ["更新记录", OLD_RECORD_HEAD, OLD_RECORD_HEAD + RECORD],
+  ["下载链接", OLD_DOWNLOAD, NEW_DOWNLOAD],
+  ["致谢", OLD_TAIL, THANKS + OLD_TAIL],
 ];
